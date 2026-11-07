@@ -9,7 +9,7 @@ This extension is **not a fork**. The codebase is written from scratch under the
 
 ## Status
 
-🚧 **Pre-alpha — foundation only.** Code not yet shipped. Follow [CHANGELOG.md](CHANGELOG.md) and [issues](https://github.com/stufently/typio-chrome-form-recovery-ng/issues) for progress.
+**v1.0.2 released** — [download from GitHub Releases](https://github.com/stufently/typio-chrome-form-recovery-ng/releases/latest); submitted to the Chrome Web Store. See [CHANGELOG.md](CHANGELOG.md) for what changed and [issues](https://github.com/stufently/typio-chrome-form-recovery-ng/issues) for known problems.
 
 ## Goals (v1)
 

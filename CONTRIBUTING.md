@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for taking interest. The project is in pre-alpha — most user-facing things don't work yet. If you want to help, the easiest path is:
+Thanks for taking interest. Version 1.0.2 is released (see the [CHANGELOG](CHANGELOG.md)). If you want to help, the easiest path is:
 
 1. **Read the docs first.** Start with [README.md](README.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md), [docs/PERMISSIONS.md](docs/PERMISSIONS.md), [docs/TARGETS.md](docs/TARGETS.md). The threat model is binding — please don't propose changes that conflict with it without discussion.
 2. **Open an issue before a PR** if the change is non-trivial. We don't want anyone to write code that ends up rejected on principle.
