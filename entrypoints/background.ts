@@ -1,7 +1,7 @@
 // MV3 service worker (Chrome / Edge) or event page (Firefox MV3).
 // All persistent state lives in IndexedDB — see docs/THREAT_MODEL.md.
 
-import { defineBackground } from 'wxt/sandbox';
+import { defineBackground } from 'wxt/utils/define-background';
 import browser from 'webextension-polyfill';
 import { onMessage } from '../lib/messaging';
 import {

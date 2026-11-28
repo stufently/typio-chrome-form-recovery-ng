@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2026-11-28
+
+### Security
+
+- Update WXT and web-ext with the compatible Vitest and coverage versions.
+  Use the public WXT entry-point helpers and refresh giget to remove the
+  tar 6 dependency.
+
 ## [1.0.2] — 2026-07-10
 
 Released to the Chrome Web Store (upload accepted, pending store review).
