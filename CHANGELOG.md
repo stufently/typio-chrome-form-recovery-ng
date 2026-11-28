@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update WXT and web-ext with the compatible Vitest and coverage versions.
   Use the public WXT entry-point helpers and refresh giget to remove the
   tar 6 dependency.
+- Update the TypeScript ESLint parser and plugin to pick up the patched
+  minimatch release.
 
 ## [1.0.2] — 2026-07-10
 
