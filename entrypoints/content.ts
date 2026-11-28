@@ -5,7 +5,7 @@
 // tracking for the context menu, and the keyboard-command handler.
 // v2 (next major) will add iframes and contentEditable.
 
-import { defineContentScript } from 'wxt/sandbox';
+import { defineContentScript } from 'wxt/utils/define-content-script';
 import browser from 'webextension-polyfill';
 import { createDebouncer } from '../lib/debounce';
 import { generateFieldKey, isCandidateField } from '../lib/field-key';
