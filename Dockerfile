@@ -24,6 +24,7 @@ ENV PUPPETEER_SKIP_DOWNLOAD=true
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=true
 
 WORKDIR /app
+RUN chown node:node /app
 
 USER node
 # Default to a shell so `docker run -it typio-ng-build` is useful for poking.
