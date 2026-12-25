@@ -25,5 +25,6 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=true
 
 WORKDIR /app
 
+USER node
 # Default to a shell so `docker run -it typio-ng-build` is useful for poking.
 CMD ["bash"]
