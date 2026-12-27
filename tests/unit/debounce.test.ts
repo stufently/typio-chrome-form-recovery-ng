@@ -78,6 +78,7 @@ describe('createDebouncer', () => {
     d.schedule('a', a);
     d.schedule('b', b);
     d.flushAll();
+    expect(a).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(200);
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).toHaveBeenCalledTimes(1);

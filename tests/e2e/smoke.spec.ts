@@ -120,11 +120,12 @@ test.describe('Typio NG smoke', () => {
     const blocklist = await options.evaluate(async () => {
       const send = (message: unknown) => chrome.runtime.sendMessage(message);
       await send({ type: 'UPDATE_SETTINGS', settings: { blocklistHostnames: ['bank.example'] } });
-      await send({
+      const imported = (await send({
         type: 'IMPORT_DATA',
         bundle: { schemaVersion: 1, exportedAt: 1, appVersion: 'x', entries: [] },
         dryRun: false,
-      });
+      })) as { data: { summary: { ok: boolean } } };
+      if (!imported.data.summary.ok) throw new Error('the import was refused');
       const reply = (await send({ type: 'GET_SETTINGS' })) as {
         data: { blocklistHostnames: string[] };
       };
