@@ -212,7 +212,11 @@ export default defineBackground(() => {
         if (msg.dryRun) {
           return { ok: true, data: { summary: parsed.summary } };
         }
-        await setSettings(parsed.bundle.settings);
+        // A file without settings leaves the user's own in place: the bundle then
+        // carries defaults, and applying them would empty the blocklist.
+        const settings = parsed.summary.settings.willOverwrite
+          ? await setSettings(parsed.bundle.settings)
+          : await getSettings();
         // parseImport now hands us only insertable, non-duplicate entries.
         // Recompute textHash on apply rather than trusting the import — a
         // crafted bundle could otherwise poison future dedupe lookups.
@@ -230,8 +234,8 @@ export default defineBackground(() => {
           });
         }
         await importEntries(toImport, {
-          maxPerField: parsed.bundle.settings.maxEntriesPerField,
-          maxPerHost: parsed.bundle.settings.maxEntriesPerHost,
+          maxPerField: settings.maxEntriesPerField,
+          maxPerHost: settings.maxEntriesPerHost,
         });
         return { ok: true, data: { summary: parsed.summary } };
       }

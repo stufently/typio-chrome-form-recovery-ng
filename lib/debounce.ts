@@ -7,6 +7,8 @@ export interface DebouncedRunner<K> {
   schedule(key: K, fn: () => void | Promise<void>): void;
   /** Run any pending callback for this key immediately. */
   flush(key: K): void;
+  /** Run every pending callback immediately. */
+  flushAll(): void;
   /** Drop any pending callback for this key without running it. */
   cancel(key: K): void;
   /** Cancel everything. */
@@ -38,6 +40,15 @@ export function createDebouncer<K>(waitMs: number): DebouncedRunner<K> {
       clearTimeout(slot.timer);
       pending.delete(key);
       void slot.fn();
+    },
+
+    flushAll() {
+      const slots = [...pending.values()];
+      pending.clear();
+      for (const { timer, fn } of slots) {
+        clearTimeout(timer);
+        void fn();
+      }
     },
 
     cancel(key) {

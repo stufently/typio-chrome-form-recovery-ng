@@ -70,4 +70,18 @@ describe('createDebouncer', () => {
     expect(a).not.toHaveBeenCalled();
     expect(b).not.toHaveBeenCalled();
   });
+
+  it('flushAll runs every pending callback once', () => {
+    const d = createDebouncer<string>(100);
+    const a = vi.fn();
+    const b = vi.fn();
+    d.schedule('a', a);
+    d.schedule('b', b);
+    d.flushAll();
+    expect(a).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(200);
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(1);
+    expect(d.size()).toBe(0);
+  });
 });

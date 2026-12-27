@@ -100,6 +100,41 @@ test.describe('Typio NG smoke', () => {
     return entry!;
   }
 
+  test('keeps text typed right before the page goes away', async () => {
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    await page.waitForTimeout(1_000);
+
+    const draft = 'typed and reloaded at once';
+    await page.fill('#message', draft);
+    // No blur and no pause: the debounced save is still pending here.
+    await page.reload();
+
+    await expectDraftInPopup(draft);
+    await page.close();
+  });
+
+  test('import without settings keeps the blocklist', async () => {
+    const options = await context.newPage();
+    await options.goto(`chrome-extension://${extensionId()}/options.html`);
+    const blocklist = await options.evaluate(async () => {
+      const send = (message: unknown) => chrome.runtime.sendMessage(message);
+      await send({ type: 'UPDATE_SETTINGS', settings: { blocklistHostnames: ['bank.example'] } });
+      const imported = (await send({
+        type: 'IMPORT_DATA',
+        bundle: { schemaVersion: 1, exportedAt: 1, appVersion: 'x', entries: [] },
+        dryRun: false,
+      })) as { data: { summary: { ok: boolean } } };
+      if (!imported.data.summary.ok) throw new Error('the import was refused');
+      const reply = (await send({ type: 'GET_SETTINGS' })) as {
+        data: { blocklistHostnames: string[] };
+      };
+      return reply.data.blocklistHostnames;
+    });
+    expect(blocklist).toEqual(['bank.example']);
+    await options.close();
+  });
+
   test('autosaves textarea and recovers it after reload', async () => {
     const page = await context.newPage();
     await page.goto(`${origin}/`);
