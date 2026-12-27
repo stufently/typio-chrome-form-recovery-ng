@@ -67,7 +67,8 @@ jobs:
   e2e:
     name: Playwright smoke (bundled Chromium)
     runs-on: ubuntu-24.04
-    needs: build
+    # Not `build`: this job builds its own copy and would only wait for that one.
+    needs: lint-and-test
     steps:
       - uses: actions/checkout@v7
 
