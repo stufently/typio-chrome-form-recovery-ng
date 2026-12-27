@@ -210,6 +210,41 @@ test.describe('Typio NG smoke', () => {
     await page.close();
   });
 
+  test('deletes the digits saved during pauses inside a card number', async () => {
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    await page.waitForTimeout(1_000);
+    const field = page.locator('#message');
+
+    await field.fill('dear support');
+    await field.blur();
+    await field.fill('');
+    await field.pressSequentially('4111 1112');
+    // The pause that saves what is typed so far, with a typo noticed after it.
+    await expect.poll(storedValues).toContain('4111 1112');
+    await field.press('Backspace');
+    await field.pressSequentially('1 1111');
+    await expect.poll(storedValues).toContain('4111 1111 1111');
+    await field.pressSequentially(' 1111');
+
+    await expect.poll(storedValues).not.toContain('4111');
+    expect(await storedValues()).toContain('dear support');
+    await page.close();
+  });
+
+  test('keeps the text a pasted card number replaced before it was saved', async () => {
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    await page.waitForTimeout(1_000);
+
+    await page.fill('#message', 'replaced by a paste');
+    await page.fill('#message', '4111 1111 1111 1111');
+
+    await expect.poll(storedValues).toContain('replaced by a paste');
+    expect(await storedValues()).not.toContain('4111');
+    await page.close();
+  });
+
   test('refuses to save password and credit-card fields', async () => {
     const page = await context.newPage();
     await page.goto(`${origin}/`);

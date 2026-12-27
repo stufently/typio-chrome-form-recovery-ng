@@ -30,7 +30,7 @@ const MAX_VALUE_LEN = 200_000;
 const MAX_QUERY_LIMIT = 500;
 
 // Content scripts (senders whose URL is a web page, not one of our extension
-// pages) may only save and read drafts scoped to their own page. Everything
+// pages) may only save, read and take back drafts of their own page. Everything
 // else — export, import, settings, deletion — is reserved for extension pages.
 // This keeps a single compromised renderer from reading or wiping the whole
 // store (2026-07-10 review, finding 2). NOTE: popup/options can run inside a
@@ -40,6 +40,7 @@ const WEB_SENDER_ALLOWED: ReadonlySet<Message['type']> = new Set([
   'PING',
   'SAVE_ENTRY',
   'QUERY_ENTRIES',
+  'FORGET_VALUES',
 ]);
 
 export default defineBackground(() => {
@@ -179,6 +180,17 @@ export default defineBackground(() => {
           ? await queryByFieldKey(host, msg.fieldKey, { limit, origin })
           : await queryByHost(host, { limit, origin });
         return { ok: true, data: { entries } };
+      }
+
+      case 'FORGET_VALUES': {
+        const host = senderUrl ? senderUrl.host : msg.host;
+        if (senderUrl && !msg.fieldKey.startsWith('o=' + senderUrl.origin + '|')) {
+          return { ok: true };
+        }
+        for (const entry of await queryByFieldKey(host, msg.fieldKey, { limit: Infinity })) {
+          if (msg.values.includes(entry.value)) await deleteEntry(entry.id as number);
+        }
+        return { ok: true };
       }
 
       case 'DELETE_ENTRY':

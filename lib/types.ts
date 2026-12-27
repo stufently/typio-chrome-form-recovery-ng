@@ -93,6 +93,8 @@ export type Message =
       limit?: number;
     }
   | { type: 'DELETE_ENTRY'; id: number }
+  /** Sent by a page about its own field; the background checks that it is. */
+  | { type: 'FORGET_VALUES'; host: string; fieldKey: string; values: string[] }
   | { type: 'OPEN_RECOVERY_DIALOG' }
   | { type: 'CONTEXT_MENU_RECOVER' }
   | { type: 'RESTORE_ENTRY'; payload: RestoreEntryPayload }

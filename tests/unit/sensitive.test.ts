@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { isSensitive, isSensitiveValue } from '../../lib/sensitive';
+import { isDraftOfSecret, isSensitive, isSensitiveValue } from '../../lib/sensitive';
 
 function input(attrs: Record<string, string>): HTMLInputElement {
   const el = document.createElement('input');
@@ -243,6 +243,26 @@ describe('isSensitive — form action URL', () => {
     form.appendChild(el);
     document.body.appendChild(form);
     expect(isSensitive(el)).toBe(true);
+  });
+});
+
+describe('isDraftOfSecret', () => {
+  const PAN = '4111 1111 1111 1111';
+  const IBAN = 'DE89 3704 0044 0532 0130 00';
+  it.each([
+    ['4111 11', PAN, true],
+    ['4111-1111', PAN, true],
+    ['4112', PAN, true], // a typo corrected later
+    ['41111111111111112', PAN, true],
+    ['dear support', PAN, false],
+    ['call 4111', PAN, false],
+    ['DE89 37', IBAN, true],
+    ['de88 3704', IBAN, true],
+    ['Dear', IBAN, false],
+    ['123', '1234', true],
+    ['0812345678', '081234', false], // a phone number shortened to a code
+  ])('%s of %s: %s', (draft, secret, expected) => {
+    expect(isDraftOfSecret(draft, secret)).toBe(expected);
   });
 });
 

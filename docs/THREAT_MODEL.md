@@ -104,6 +104,7 @@ Implementation: see `lib/sensitive.ts` and `lib/blacklist.ts` (TBD). Unit tests 
 
 ## Data minimization
 
+- Parts of a card number or IBAN saved during a pause are deleted once the number is complete (`FORGET_VALUES`). An unfinished number is not recognised and stays until the retention period ends.
 - Empty values are not stored.
 - Values shorter than 2 characters are not stored (likely typos).
 - Dedupe key: `fieldKey + sha256(value)` — typing the same draft twice does not double-store.

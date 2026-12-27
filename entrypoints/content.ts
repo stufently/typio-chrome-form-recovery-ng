@@ -9,7 +9,7 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import browser from 'webextension-polyfill';
 import { createDebouncer } from '../lib/debounce';
 import { generateFieldKey, isCandidateField } from '../lib/field-key';
-import { isSensitive, isSensitiveValue } from '../lib/sensitive';
+import { isDraftOfSecret, isSensitive, isSensitiveValue } from '../lib/sensitive';
 import { isHostnameBlocklisted, isUrlInSensitiveCategory } from '../lib/blacklist';
 import { isRestrictedLocation } from '../lib/restricted-pages';
 import { sendMessage } from '../lib/messaging';
@@ -22,9 +22,18 @@ const MIN_VALUE_LEN = 2;
 // Values beyond this are pastes, not typing — hashing and rewriting megabytes
 // to IndexedDB on every debounce tick is pure overhead (review finding 11).
 const MAX_VALUE_LEN = 200_000;
+// Longer than any card number or IBAN with separators.
+const MAX_SECRET_DRAFT_LEN = 64;
 const DIALOG_HOST_ID = '__typio-ng-recovery-host__';
 
 type Editable = HTMLInputElement | HTMLTextAreaElement;
+
+/** What this page has sent for one field, in case it turns out to be a secret. */
+interface FieldDrafts {
+  pending: string;
+  saved: string[];
+  lastSave: Promise<unknown>;
+}
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -46,6 +55,7 @@ export default defineContentScript({
 
     const debounce = createDebouncer<string>(DEBOUNCE_MS);
     const seen = new WeakSet<HTMLElement>();
+    const drafts = new Map<string, FieldDrafts>();
     let lastFocusedEditable: WeakRef<Editable> | null = null;
 
     const fieldType = (el: Editable): Entry['type'] => {
@@ -79,6 +89,27 @@ export default defineContentScript({
       true,
     );
 
+    // A pause while typing a card number saves its beginning. Once the whole value
+    // shows what it was, take back both the save still waiting and those done.
+    const forgetDraftsOf = (secret: string, fieldKey: string) => {
+      const field = drafts.get(fieldKey);
+      if (!field) return;
+      if (isDraftOfSecret(field.pending, secret)) debounce.cancel(fieldKey);
+      const values = field.saved.filter((v) => isDraftOfSecret(v, secret));
+      if (values.length === 0) return;
+      field.saved = field.saved.filter((v) => !values.includes(v));
+      // After the last save, or it could land behind the deletion.
+      void field.lastSave.then(async () => {
+        const reply = await sendMessage({
+          type: 'FORGET_VALUES',
+          host: location.host,
+          fieldKey,
+          values,
+        });
+        if (!reply.ok) console.warn('typio-ng FORGET_VALUES failed:', reply.error);
+      });
+    };
+
     const attach = (el: HTMLElement) => {
       if (seen.has(el)) return;
       if (!isCandidateField(el)) return;
@@ -101,8 +132,7 @@ export default defineContentScript({
         if (isSensitive(el, { pathname: location.pathname })) return;
         const fieldKey = computeKey();
         if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) {
-          // The save still pending holds the start of the same secret.
-          debounce.cancel(fieldKey);
+          forgetDraftsOf(value, fieldKey);
           return;
         }
         if (isHostnameBlocklisted(location.hostname, settings.blocklistHostnames)) return;
@@ -114,9 +144,19 @@ export default defineContentScript({
           value,
           type: fieldType(el),
         };
+        const field = drafts.get(fieldKey) ?? {
+          pending: '',
+          saved: [],
+          lastSave: Promise.resolve(),
+        };
+        drafts.set(fieldKey, field);
+        field.pending = value;
         debounce.schedule(fieldKey, async () => {
           const msg: Message = { type: 'SAVE_ENTRY', payload };
-          const reply = await sendMessage(msg);
+          const save = sendMessage(msg);
+          if (value.length <= MAX_SECRET_DRAFT_LEN) field.saved.push(value);
+          field.lastSave = save;
+          const reply = await save;
           if (!reply.ok) console.warn('typio-ng SAVE_ENTRY failed:', reply.error);
         });
       };

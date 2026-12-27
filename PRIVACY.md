@@ -37,6 +37,8 @@ The extension will **refuse to save** any of the following, even if you type int
 
 This is enforced before the value ever leaves the page context.
 
+A card number or IBAN typed into an ordinary field is recognised only when it is complete. If you pause while typing it, the digits typed so far are saved, and they are deleted as soon as the number is complete. A number you never finish looks like any other text and is kept until the retention period ends.
+
 ## Retention
 
 By default, entries older than **30 days** are deleted automatically. You can change this in Options (between 1 and 365 days). You can also delete entries manually:
