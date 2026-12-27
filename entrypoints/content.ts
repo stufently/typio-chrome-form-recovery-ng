@@ -133,6 +133,10 @@ export default defineContentScript({
 
     scan(document);
 
+    // Leaving the page drops its timers, and the text typed just before an
+    // accidental reload is what the user comes back for.
+    window.addEventListener('pagehide', () => debounce.flushAll());
+
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         for (const node of m.addedNodes) {
