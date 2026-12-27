@@ -230,16 +230,20 @@ export function isSensitiveValue(value: string, ctx?: SensitiveValueContext): bo
 }
 
 /**
- * True if `draft` is `secret` typed only in part or with a typo. Neither looks
- * like a secret on its own, so only the finished value tells them apart.
+ * True if `draft` is `secret` typed only in part or, when both were typed
+ * without emptying the field in between, with a typo. Neither looks like a
+ * secret on its own, so only the finished value tells them apart.
  */
-export function isDraftOfSecret(draft: string, secret: string): boolean {
+export function isDraftOfSecret(draft: string, secret: string, sameTyping: boolean): boolean {
   const part = draft.replace(/[\s-]/g, '');
   const whole = secret.replace(/[\s-]/g, '');
   if (whole.startsWith(part)) return true;
   // A short code says nothing about longer digits, such as a phone number.
-  if (whole.length < 13) return false;
-  return /^\d+$/.test(whole) ? /^\d+$/.test(part) : /^[A-Z]{2}\d[A-Z0-9]*$/i.test(part);
+  if (!sameTyping || whole.length < 13) return false;
+  // Mostly digits rather than all: the typo may be a letter, O for 0.
+  return /^\d+$/.test(whole)
+    ? part.replace(/\D/g, '').length * 2 > part.length
+    : /^[A-Z]{2}\d[A-Z0-9]*$/i.test(part);
 }
 
 function ibanChecksumValid(iban: string): boolean {

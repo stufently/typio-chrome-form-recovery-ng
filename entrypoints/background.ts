@@ -3,7 +3,7 @@
 
 import { defineBackground } from 'wxt/utils/define-background';
 import browser from 'webextension-polyfill';
-import { onMessage } from '../lib/messaging';
+import { onMessage, type MessageHandler } from '../lib/messaging';
 import {
   putEntry,
   importEntries,
@@ -107,7 +107,17 @@ export default defineBackground(() => {
     }
   }
 
-  onMessage(async (msg, sender): Promise<MessageResponse> => {
+  // A page sends FORGET_VALUES without waiting for its saves to finish, so the
+  // deletion waits for them here. Otherwise a save could land behind it.
+  let saves: Promise<unknown> = Promise.resolve();
+  onMessage(async (msg, sender) => {
+    if (msg.type === 'FORGET_VALUES') await saves;
+    const reply = handle(msg, sender);
+    if (msg.type === 'SAVE_ENTRY') saves = Promise.allSettled([saves, reply]);
+    return reply;
+  });
+
+  const handle: MessageHandler = async (msg, sender): Promise<MessageResponse> => {
     const senderIsExtensionPage = (sender.url ?? '').startsWith(browser.runtime.getURL(''));
     if (!senderIsExtensionPage && !WEB_SENDER_ALLOWED.has(msg.type)) {
       return { ok: false, error: 'not-allowed-from-content-script' };
@@ -267,5 +277,5 @@ export default defineBackground(() => {
         return { ok: false, error: 'unknown-message: ' + JSON.stringify(exhaustive) };
       }
     }
-  });
+  };
 });

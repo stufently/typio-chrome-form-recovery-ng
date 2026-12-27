@@ -216,19 +216,22 @@ test.describe('Typio NG smoke', () => {
     await page.waitForTimeout(1_000);
     const field = page.locator('#message');
 
-    await field.fill('dear support');
+    await field.fill('0812345678');
     await field.blur();
     await field.fill('');
     await field.pressSequentially('4111 1112');
     // The pause that saves what is typed so far, with a typo noticed after it.
     await expect.poll(storedValues).toContain('4111 1112');
+    // Changes the field key, as a form that recognises the card does.
+    await field.evaluate((el) => el.setAttribute('placeholder', 'Visa'));
     await field.press('Backspace');
     await field.pressSequentially('1 1111');
     await expect.poll(storedValues).toContain('4111 1111 1111');
+    await field.evaluate((el) => el.setAttribute('autocomplete', 'cc-number'));
     await field.pressSequentially(' 1111');
 
     await expect.poll(storedValues).not.toContain('4111');
-    expect(await storedValues()).toContain('dear support');
+    expect(await storedValues()).toContain('0812345678');
     await page.close();
   });
 
@@ -250,6 +253,8 @@ test.describe('Typio NG smoke', () => {
     await page.goto(`${origin}/`);
     await page.waitForTimeout(1_000);
 
+    await page.fill('#message', 'an ordinary draft');
+    await page.locator('#message').blur();
     await page.fill('#password', 'hunter2-should-never-save');
     await page.fill('#card', '4111 1111 1111 1111');
     await page.locator('#card').blur();
@@ -257,7 +262,7 @@ test.describe('Typio NG smoke', () => {
 
     // The popup's own text is in a shadow root and reads as empty from outside.
     const text = await storedValues();
-    expect(text).not.toBe('');
+    expect(text).toContain('an ordinary draft');
     expect(text).not.toContain('hunter2');
     expect(text).not.toContain('4111');
     await page.close();

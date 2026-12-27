@@ -24,15 +24,17 @@ const MIN_VALUE_LEN = 2;
 const MAX_VALUE_LEN = 200_000;
 // Longer than any card number or IBAN with separators.
 const MAX_SECRET_DRAFT_LEN = 64;
+const MAX_SENT_DRAFTS = 50;
 const DIALOG_HOST_ID = '__typio-ng-recovery-host__';
 
 type Editable = HTMLInputElement | HTMLTextAreaElement;
 
-/** What this page has sent for one field, in case it turns out to be a secret. */
-interface FieldDrafts {
-  pending: string;
-  saved: string[];
-  lastSave: Promise<unknown>;
+/** A value sent for saving, kept in case the field turns out to hold a secret. */
+interface SentDraft {
+  fieldKey: string;
+  value: string;
+  /** Grows each time the field is emptied. */
+  typing: number;
 }
 
 export default defineContentScript({
@@ -55,7 +57,6 @@ export default defineContentScript({
 
     const debounce = createDebouncer<string>(DEBOUNCE_MS);
     const seen = new WeakSet<HTMLElement>();
-    const drafts = new Map<string, FieldDrafts>();
     let lastFocusedEditable: WeakRef<Editable> | null = null;
 
     const fieldType = (el: Editable): Entry['type'] => {
@@ -89,27 +90,6 @@ export default defineContentScript({
       true,
     );
 
-    // A pause while typing a card number saves its beginning. Once the whole value
-    // shows what it was, take back both the save still waiting and those done.
-    const forgetDraftsOf = (secret: string, fieldKey: string) => {
-      const field = drafts.get(fieldKey);
-      if (!field) return;
-      if (isDraftOfSecret(field.pending, secret)) debounce.cancel(fieldKey);
-      const values = field.saved.filter((v) => isDraftOfSecret(v, secret));
-      if (values.length === 0) return;
-      field.saved = field.saved.filter((v) => !values.includes(v));
-      // After the last save, or it could land behind the deletion.
-      void field.lastSave.then(async () => {
-        const reply = await sendMessage({
-          type: 'FORGET_VALUES',
-          host: location.host,
-          fieldKey,
-          values,
-        });
-        if (!reply.ok) console.warn('typio-ng FORGET_VALUES failed:', reply.error);
-      });
-    };
-
     const attach = (el: HTMLElement) => {
       if (seen.has(el)) return;
       if (!isCandidateField(el)) return;
@@ -123,18 +103,49 @@ export default defineContentScript({
           element: el,
         });
 
+      // Both belong to the element, not to the key: a page that changes the
+      // placeholder while the user types changes the key as well.
+      let pending: SentDraft | undefined;
+      let sent: SentDraft[] = [];
+      let typing = 0;
+
+      // A pause while typing a card number saves its beginning. Once the whole
+      // value shows what it was, take back the save still waiting and those done.
+      const forgetDraftsOf = (secret: string) => {
+        const isDraft = (d: SentDraft) => isDraftOfSecret(d.value, secret, d.typing === typing);
+        if (pending && isDraft(pending)) debounce.cancel(pending.fieldKey);
+        const drafts = sent.filter(isDraft);
+        sent = sent.filter((d) => !isDraft(d));
+        for (const fieldKey of new Set(drafts.map((d) => d.fieldKey))) {
+          const values = drafts.filter((d) => d.fieldKey === fieldKey).map((d) => d.value);
+          // Not after the reply to the last save: the page may be gone by then.
+          // The background puts the two in order.
+          void sendMessage({ type: 'FORGET_VALUES', host: location.host, fieldKey, values }).then(
+            (reply) => {
+              if (!reply.ok) console.warn('typio-ng FORGET_VALUES failed:', reply.error);
+            },
+          );
+        }
+      };
+
       const onInput = () => {
         const value = el.value;
         // A pending debounced save is deliberately NOT cancelled when the value
         // drops below the minimum: recovering text the user just deleted is the
         // point of this extension.
-        if (value.length < MIN_VALUE_LEN || value.length > MAX_VALUE_LEN) return;
-        if (isSensitive(el, { pathname: location.pathname })) return;
-        const fieldKey = computeKey();
-        if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) {
-          forgetDraftsOf(value, fieldKey);
+        if (value.length < MIN_VALUE_LEN) {
+          typing++;
           return;
         }
+        if (value.length > MAX_VALUE_LEN) return;
+        const fieldKey = computeKey();
+        // Before the check of the field: it may have been marked as a card field
+        // after its first digits were saved.
+        if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) {
+          forgetDraftsOf(value);
+          return;
+        }
+        if (isSensitive(el, { pathname: location.pathname })) return;
         if (isHostnameBlocklisted(location.hostname, settings.blocklistHostnames)) return;
         const payload = {
           host: location.host,
@@ -144,19 +155,14 @@ export default defineContentScript({
           value,
           type: fieldType(el),
         };
-        const field = drafts.get(fieldKey) ?? {
-          pending: '',
-          saved: [],
-          lastSave: Promise.resolve(),
-        };
-        drafts.set(fieldKey, field);
-        field.pending = value;
+        const draft: SentDraft = { fieldKey, value, typing };
+        // A changed key leaves the old save waiting on its own timer.
+        if (pending && pending.fieldKey !== fieldKey) debounce.flush(pending.fieldKey);
+        pending = draft;
         debounce.schedule(fieldKey, async () => {
           const msg: Message = { type: 'SAVE_ENTRY', payload };
-          const save = sendMessage(msg);
-          if (value.length <= MAX_SECRET_DRAFT_LEN) field.saved.push(value);
-          field.lastSave = save;
-          const reply = await save;
+          if (value.length <= MAX_SECRET_DRAFT_LEN) sent = [...sent, draft].slice(-MAX_SENT_DRAFTS);
+          const reply = await sendMessage(msg);
           if (!reply.ok) console.warn('typio-ng SAVE_ENTRY failed:', reply.error);
         });
       };

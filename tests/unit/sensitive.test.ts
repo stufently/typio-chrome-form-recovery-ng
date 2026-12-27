@@ -250,19 +250,21 @@ describe('isDraftOfSecret', () => {
   const PAN = '4111 1111 1111 1111';
   const IBAN = 'DE89 3704 0044 0532 0130 00';
   it.each([
-    ['4111 11', PAN, true],
-    ['4111-1111', PAN, true],
-    ['4112', PAN, true], // a typo corrected later
-    ['41111111111111112', PAN, true],
-    ['dear support', PAN, false],
-    ['call 4111', PAN, false],
-    ['DE89 37', IBAN, true],
-    ['de88 3704', IBAN, true],
-    ['Dear', IBAN, false],
-    ['123', '1234', true],
-    ['0812345678', '081234', false], // a phone number shortened to a code
-  ])('%s of %s: %s', (draft, secret, expected) => {
-    expect(isDraftOfSecret(draft, secret)).toBe(expected);
+    ['4111 11', PAN, false, true],
+    ['4111-1111', PAN, true, true],
+    ['4112', PAN, true, true], // a typo corrected later
+    ['4111 111O 1111', PAN, true, true],
+    ['41111111111111112', PAN, true, true],
+    ['0812345678', PAN, false, false], // a phone number typed before, then removed
+    ['dear support', PAN, true, false],
+    ['call 4111', PAN, true, false],
+    ['DE89 37', IBAN, false, true],
+    ['de88 3704', IBAN, true, true],
+    ['Dear', IBAN, true, false],
+    ['123', '1234', true, true],
+    ['0812345678', '081234', true, false], // a phone number shortened to a code
+  ])('%s of %s, same typing %s: %s', (draft, secret, sameTyping, expected) => {
+    expect(isDraftOfSecret(draft, secret, sameTyping)).toBe(expected);
   });
 });
 

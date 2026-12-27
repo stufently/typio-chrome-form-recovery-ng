@@ -104,6 +104,25 @@ describe('FORGET_VALUES', () => {
     ]);
   });
 
+  it('deletes a value whose save has not finished yet', async () => {
+    const { send } = start();
+    const page = { url: `https://${HOST}/` };
+    const payload = {
+      host: HOST,
+      origin: `https://${HOST}`,
+      pathname: '/',
+      fieldKey: KEY,
+      value: '4111 11',
+      type: 'text' as const,
+    };
+    await Promise.all([
+      send({ type: 'SAVE_ENTRY', payload }, page),
+      send({ type: 'SAVE_ENTRY', payload: { ...payload, value: 'kept' } }, page),
+      send(message(), page),
+    ]);
+    expect(await values()).toEqual(['kept']);
+  });
+
   it('does not let a page touch the drafts of another site', async () => {
     await put('4111 11');
     await start().send(message(), { url: 'https://evil.example/' });
