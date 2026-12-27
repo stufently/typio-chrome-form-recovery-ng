@@ -44,6 +44,9 @@ const WEB_SENDER_ALLOWED: ReadonlySet<Message['type']> = new Set([
 
 export default defineBackground(() => {
   const ensureAlarms = async (): Promise<void> => {
+    // Creating it again restarts the 24 hours, and in a browser started daily the
+    // cleanup would never run.
+    if (await browser.alarms.get(CLEANUP_ALARM)) return;
     await browser.alarms.create(CLEANUP_ALARM, { periodInMinutes: 60 * 24 });
   };
 
@@ -68,6 +71,7 @@ export default defineBackground(() => {
 
   browser.runtime.onStartup.addListener(() => {
     void ensureAlarms();
+    void runCleanup();
     void ensureContextMenu();
   });
 

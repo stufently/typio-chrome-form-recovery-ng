@@ -100,7 +100,11 @@ export default defineContentScript({
         if (value.length < MIN_VALUE_LEN || value.length > MAX_VALUE_LEN) return;
         if (isSensitive(el, { pathname: location.pathname })) return;
         const fieldKey = computeKey();
-        if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) return;
+        if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) {
+          // The save still pending holds the start of the same secret.
+          debounce.cancel(fieldKey);
+          return;
+        }
         if (isHostnameBlocklisted(location.hostname, settings.blocklistHostnames)) return;
         const payload = {
           host: location.host,

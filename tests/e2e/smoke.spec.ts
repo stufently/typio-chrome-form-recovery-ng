@@ -72,6 +72,22 @@ test.describe('Typio NG smoke', () => {
     value: string;
   }
 
+  /** Every value stored for the test host, asked from the background directly. */
+  async function storedValues(): Promise<string> {
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${extensionId()}/popup.html`);
+    const values = await popup.evaluate(async (h) => {
+      const r = (await chrome.runtime.sendMessage({
+        type: 'QUERY_ENTRIES',
+        host: h,
+        limit: 100,
+      })) as { data: { entries: StoredEntry[] } };
+      return r.data.entries.map((e) => e.value);
+    }, host);
+    await popup.close();
+    return values.join('\n');
+  }
+
   // Reopen the popup (it queries entries once on connect) until the expected
   // draft surfaces, so we don't depend on content-script attach / debounce
   // timing. Returns the matching stored entry for restore assertions.
@@ -183,6 +199,17 @@ test.describe('Typio NG smoke', () => {
     await page.close();
   });
 
+  test('drops the pending start of a card number typed into a plain field', async () => {
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    await page.waitForTimeout(1_000);
+    await page.locator('#message').pressSequentially('4111 1111 1111 1111', { delay: 20 });
+    await page.waitForTimeout(1_200);
+
+    expect(await storedValues()).not.toContain('4111');
+    await page.close();
+  });
+
   test('refuses to save password and credit-card fields', async () => {
     const page = await context.newPage();
     await page.goto(`${origin}/`);
@@ -193,15 +220,11 @@ test.describe('Typio NG smoke', () => {
     await page.locator('#card').blur();
     await page.waitForTimeout(800);
 
-    const popup = await context.newPage();
-    await popup.goto(
-      `chrome-extension://${extensionId()}/popup.html?host=${encodeURIComponent(host)}`,
-    );
-    await popup.waitForTimeout(500);
-    const text = await popup.locator('typio-popup').innerText();
+    // The popup's own text is in a shadow root and reads as empty from outside.
+    const text = await storedValues();
+    expect(text).not.toBe('');
     expect(text).not.toContain('hunter2');
     expect(text).not.toContain('4111');
-    await popup.close();
     await page.close();
   });
 });

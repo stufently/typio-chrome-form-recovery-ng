@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Text typed less than 750 ms before the page is reloaded or closed is saved.
+- The retention period is applied at browser start. The daily cleanup timer was
+  restarted on every start and never fired in a browser that is closed at night.
+- The start of a card number typed into an ordinary field is no longer saved.
 - Importing a file without settings keeps the current ones. It used to reset the
   blocklist and the retention period to the defaults.
 
