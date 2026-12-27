@@ -243,7 +243,8 @@ export function isDraftOfSecret(draft: string, secret: string, sameTyping: boole
   // Mostly digits rather than all: the typo may be a letter, O for 0.
   return /^\d+$/.test(whole)
     ? part.replace(/\D/g, '').length * 2 > part.length
-    : /^[A-Z]{2}\d[A-Z0-9]*$/i.test(part);
+    : part.slice(0, 2).toUpperCase() === whole.slice(0, 2).toUpperCase() &&
+        /^[A-Z0-9]*\d[A-Z0-9]*$/i.test(part);
 }
 
 function ibanChecksumValid(iban: string): boolean {

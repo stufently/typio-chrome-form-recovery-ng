@@ -260,7 +260,9 @@ describe('isDraftOfSecret', () => {
     ['call 4111', PAN, true, false],
     ['DE89 37', IBAN, false, true],
     ['de88 3704', IBAN, true, true],
+    ['DEB9 3704 0044 0532 0130 00', IBAN, true, true],
     ['Dear', IBAN, true, false],
+    ['FR76 3000', IBAN, true, false],
     ['123', '1234', true, true],
     ['0812345678', '081234', true, false], // a phone number shortened to a code
   ])('%s of %s, same typing %s: %s', (draft, secret, sameTyping, expected) => {

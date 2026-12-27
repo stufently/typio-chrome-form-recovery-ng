@@ -113,7 +113,7 @@ export default defineBackground(() => {
   onMessage(async (msg, sender) => {
     if (msg.type === 'FORGET_VALUES') await saves;
     const reply = handle(msg, sender);
-    if (msg.type === 'SAVE_ENTRY') saves = Promise.allSettled([saves, reply]);
+    if (msg.type === 'SAVE_ENTRY') saves = Promise.allSettled([saves, reply]).then(() => undefined);
     return reply;
   });
 

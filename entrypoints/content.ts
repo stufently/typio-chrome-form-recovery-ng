@@ -33,8 +33,8 @@ type Editable = HTMLInputElement | HTMLTextAreaElement;
 interface SentDraft {
   fieldKey: string;
   value: string;
-  /** Grows each time the field is emptied. */
-  typing: number;
+  /** New for each element, and each time its value is emptied or pasted over. */
+  typing: symbol;
 }
 
 export default defineContentScript({
@@ -57,6 +57,8 @@ export default defineContentScript({
 
     const debounce = createDebouncer<string>(DEBOUNCE_MS);
     const seen = new WeakSet<HTMLElement>();
+    // Shared by the fields: a page may replace an element and keep its value.
+    let sent: SentDraft[] = [];
     let lastFocusedEditable: WeakRef<Editable> | null = null;
 
     const fieldType = (el: Editable): Entry['type'] => {
@@ -103,16 +105,17 @@ export default defineContentScript({
           element: el,
         });
 
-      // Both belong to the element, not to the key: a page that changes the
-      // placeholder while the user types changes the key as well.
       let pending: SentDraft | undefined;
-      let sent: SentDraft[] = [];
-      let typing = 0;
+      let typing = Symbol();
 
       // A pause while typing a card number saves its beginning. Once the whole
       // value shows what it was, take back the save still waiting and those done.
-      const forgetDraftsOf = (secret: string) => {
-        const isDraft = (d: SentDraft) => isDraftOfSecret(d.value, secret, d.typing === typing);
+      const forgetDraftsOf = (secret: string, key: string) => {
+        // By the typing as well as by the key: a page that changes the placeholder
+        // meanwhile changes the key.
+        const isDraft = (d: SentDraft) =>
+          (d.typing === typing || d.fieldKey === key) &&
+          isDraftOfSecret(d.value, secret, d.typing === typing);
         if (pending && isDraft(pending)) debounce.cancel(pending.fieldKey);
         const drafts = sent.filter(isDraft);
         sent = sent.filter((d) => !isDraft(d));
@@ -128,21 +131,23 @@ export default defineContentScript({
         }
       };
 
-      const onInput = () => {
+      const onInput = (event: Event) => {
         const value = el.value;
         // A pending debounced save is deliberately NOT cancelled when the value
         // drops below the minimum: recovering text the user just deleted is the
         // point of this extension.
         if (value.length < MIN_VALUE_LEN) {
-          typing++;
+          typing = Symbol();
           return;
         }
+        // What was there before may be unrelated, such as a phone number.
+        if ((event as InputEvent).inputType === 'insertFromPaste') typing = Symbol();
         if (value.length > MAX_VALUE_LEN) return;
         const fieldKey = computeKey();
         // Before the check of the field: it may have been marked as a card field
         // after its first digits were saved.
         if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) {
-          forgetDraftsOf(value);
+          forgetDraftsOf(value, fieldKey);
           return;
         }
         if (isSensitive(el, { pathname: location.pathname })) return;

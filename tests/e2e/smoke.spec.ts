@@ -235,6 +235,34 @@ test.describe('Typio NG smoke', () => {
     await page.close();
   });
 
+  test('takes back digits after the page replaced the field, but not a phone pasted over', async () => {
+    const page = await context.newPage();
+    await page.goto(`${origin}/`);
+    await page.waitForTimeout(1_000);
+    const field = page.locator('#message');
+
+    await field.fill('0898765432');
+    await field.blur();
+    await field.evaluate((el: HTMLTextAreaElement) => {
+      el.value = '5555 5555 5555 4444';
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+    });
+    await field.fill('');
+    await field.fill('5555 55');
+    await expect.poll(storedValues).toContain('5555 55');
+    await field.evaluate((el: HTMLTextAreaElement) => {
+      const copy = el.cloneNode(true) as HTMLTextAreaElement;
+      copy.value = el.value;
+      el.replaceWith(copy);
+    });
+    await field.press('End');
+    await field.pressSequentially('55 5555 4444');
+
+    await expect.poll(storedValues).not.toContain('5555');
+    expect(await storedValues()).toContain('0898765432');
+    await page.close();
+  });
+
   test('keeps the text a pasted card number replaced before it was saved', async () => {
     const page = await context.newPage();
     await page.goto(`${origin}/`);
