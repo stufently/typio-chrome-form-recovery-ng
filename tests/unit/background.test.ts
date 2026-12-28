@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import browser from 'webextension-polyfill';
 import background from '../../entrypoints/background';
-import { putEntry, queryByHost, resetDbForTests } from '../../lib/db';
+import { importEntries, putEntry, queryByHost, resetDbForTests } from '../../lib/db';
 import type { Message, MessageResponse } from '../../lib/types';
 
 const HOST = 'example.com';
@@ -83,50 +83,53 @@ describe('retention', () => {
   });
 });
 
-describe('FORGET_VALUES', () => {
-  const message = (over: object = {}): Message => ({
-    type: 'FORGET_VALUES',
-    host: HOST,
-    fieldKey: KEY,
-    values: ['4111 11'],
-    ...over,
-  });
-
-  it('deletes the named values of that field only', async () => {
-    const other = `o=https://${HOST}|p=/|n=other`;
-    await put('4111 11');
-    await put('dear support');
-    await put('4111 11', { fieldKey: other });
-    await start().send(message(), { url: `https://${HOST}/` });
-    expect((await queryByHost(HOST)).map((e) => [e.fieldKey, e.value]).sort()).toEqual([
-      [KEY, 'dear support'],
-      [other, '4111 11'],
-    ]);
-  });
-
-  it('deletes a value whose save has not finished yet', async () => {
-    const { send } = start();
-    const page = { url: `https://${HOST}/` };
-    const payload = {
+describe('CLOSE_FIELD', () => {
+  const page = { url: `https://${HOST}/` };
+  const close: Message = { type: 'CLOSE_FIELD', host: HOST, fieldKey: KEY };
+  const save = (value: string): Message => ({
+    type: 'SAVE_ENTRY',
+    payload: {
       host: HOST,
       origin: `https://${HOST}`,
       pathname: '/',
       fieldKey: KEY,
-      value: '4111 11',
-      type: 'text' as const,
-    };
-    await Promise.all([
-      send({ type: 'SAVE_ENTRY', payload }, page),
-      send({ type: 'SAVE_ENTRY', payload: { ...payload, value: 'kept' } }, page),
-      send(message(), page),
-    ]);
-    expect(await values()).toEqual(['kept']);
+      value,
+      type: 'text',
+    },
   });
 
-  it('does not let a page touch the drafts of another site', async () => {
+  it('deletes the drafts of that field only and saves no more of them', async () => {
+    const { send } = start();
     await put('4111 11');
-    await start().send(message(), { url: 'https://evil.example/' });
-    await start().send(message(), { url: `http://${HOST}/` });
-    expect(await values()).toEqual(['4111 11']);
+    await put('other field', { fieldKey: `o=https://${HOST}|p=/|n=other` });
+    await send(close, page);
+    // Twice: the first refused save must not reopen the field.
+    await send(save('4111 1111'), page);
+    await send(save('4111 1111 1'), page);
+    await importEntries([
+      { host: HOST, pathname: '/', fieldKey: KEY, value: 'old', type: 'text', textHash: 'old' },
+    ]);
+    expect(await values()).toEqual(['other field']);
+  });
+
+  it('leaves nothing behind when saves are still running', async () => {
+    const { send } = start();
+    await Promise.all([
+      send(save('4111 11'), page),
+      send(close, page),
+      send(save('4111 12'), page),
+    ]);
+    expect(await values()).toEqual([]);
+  });
+
+  it.each([
+    ['another site', { url: 'https://evil.example/' }],
+    ['the same host over http', { url: `http://${HOST}/` }],
+    ['a private window', { ...page, tab: { incognito: true } }],
+  ])('is ignored from %s', async (_name, sender) => {
+    const { send } = start();
+    await put('draft');
+    await send(close, sender);
+    expect(await values()).toEqual(['draft']);
   });
 });

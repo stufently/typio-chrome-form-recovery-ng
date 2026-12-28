@@ -9,7 +9,7 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import browser from 'webextension-polyfill';
 import { createDebouncer } from '../lib/debounce';
 import { generateFieldKey, isCandidateField } from '../lib/field-key';
-import { isDraftOfSecret, isSensitive, isSensitiveValue } from '../lib/sensitive';
+import { isCardField, isCardOrIban, isSensitive, isSensitiveValue } from '../lib/sensitive';
 import { isHostnameBlocklisted, isUrlInSensitiveCategory } from '../lib/blacklist';
 import { isRestrictedLocation } from '../lib/restricted-pages';
 import { sendMessage } from '../lib/messaging';
@@ -22,20 +22,9 @@ const MIN_VALUE_LEN = 2;
 // Values beyond this are pastes, not typing — hashing and rewriting megabytes
 // to IndexedDB on every debounce tick is pure overhead (review finding 11).
 const MAX_VALUE_LEN = 200_000;
-// Longer than any card number or IBAN with separators.
-const MAX_SECRET_DRAFT_LEN = 64;
-const MAX_SENT_DRAFTS = 50;
 const DIALOG_HOST_ID = '__typio-ng-recovery-host__';
 
 type Editable = HTMLInputElement | HTMLTextAreaElement;
-
-/** A value sent for saving, kept in case the field turns out to hold a secret. */
-interface SentDraft {
-  fieldKey: string;
-  value: string;
-  /** New for each element, and each time its value is emptied or pasted over. */
-  typing: symbol;
-}
 
 export default defineContentScript({
   matches: ['<all_urls>'],
@@ -57,8 +46,6 @@ export default defineContentScript({
 
     const debounce = createDebouncer<string>(DEBOUNCE_MS);
     const seen = new WeakSet<HTMLElement>();
-    // Shared by the fields: a page may replace an element and keep its value.
-    let sent: SentDraft[] = [];
     let lastFocusedEditable: WeakRef<Editable> | null = null;
 
     const fieldType = (el: Editable): Entry['type'] => {
@@ -105,52 +92,37 @@ export default defineContentScript({
           element: el,
         });
 
-      let pending: SentDraft | undefined;
-      let typing = Symbol();
+      // Every key this element was saved under: the key contains the placeholder
+      // and autocomplete, which a page may change while the user types.
+      const savedKeys = new Set<string>();
+      let closed = false;
 
-      // A pause while typing a card number saves its beginning. Once the whole
-      // value shows what it was, take back the save still waiting and those done.
-      const forgetDraftsOf = (secret: string, key: string) => {
-        // By the typing as well as by the key: a page that changes the placeholder
-        // meanwhile changes the key.
-        const isDraft = (d: SentDraft) =>
-          (d.typing === typing || d.fieldKey === key) &&
-          isDraftOfSecret(d.value, secret, d.typing === typing);
-        if (pending && isDraft(pending)) debounce.cancel(pending.fieldKey);
-        const drafts = sent.filter(isDraft);
-        sent = sent.filter((d) => !isDraft(d));
-        for (const fieldKey of new Set(drafts.map((d) => d.fieldKey))) {
-          const values = drafts.filter((d) => d.fieldKey === fieldKey).map((d) => d.value);
-          // Not after the reply to the last save: the page may be gone by then.
-          // The background puts the two in order.
-          void sendMessage({ type: 'FORGET_VALUES', host: location.host, fieldKey, values }).then(
-            (reply) => {
-              if (!reply.ok) console.warn('typio-ng FORGET_VALUES failed:', reply.error);
-            },
-          );
+      const closeField = () => {
+        closed = true;
+        for (const fieldKey of savedKeys) {
+          debounce.cancel(fieldKey);
+          void sendMessage({ type: 'CLOSE_FIELD', host: location.host, fieldKey }).then((reply) => {
+            if (!reply.ok) console.warn('typio-ng CLOSE_FIELD failed:', reply.error);
+          });
         }
       };
 
-      const onInput = (event: Event) => {
+      const onInput = () => {
+        if (closed) return;
         const value = el.value;
         // A pending debounced save is deliberately NOT cancelled when the value
         // drops below the minimum: recovering text the user just deleted is the
         // point of this extension.
-        if (value.length < MIN_VALUE_LEN) {
-          typing = Symbol();
-          return;
-        }
-        // What was there before may be unrelated, such as a phone number.
-        if ((event as InputEvent).inputType === 'insertFromPaste') typing = Symbol();
-        if (value.length > MAX_VALUE_LEN) return;
+        if (value.length < MIN_VALUE_LEN || value.length > MAX_VALUE_LEN) return;
+        if (isCardField(el)) return closeField();
         const fieldKey = computeKey();
-        // Before the check of the field: it may have been marked as a card field
-        // after its first digits were saved.
-        if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) {
-          forgetDraftsOf(value, fieldKey);
-          return;
+        if (isCardOrIban(value)) {
+          // Also when nothing was saved by this page: an earlier visit may have.
+          savedKeys.add(fieldKey);
+          return closeField();
         }
         if (isSensitive(el, { pathname: location.pathname })) return;
+        if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) return;
         if (isHostnameBlocklisted(location.hostname, settings.blocklistHostnames)) return;
         const payload = {
           host: location.host,
@@ -160,13 +132,9 @@ export default defineContentScript({
           value,
           type: fieldType(el),
         };
-        const draft: SentDraft = { fieldKey, value, typing };
-        // A changed key leaves the old save waiting on its own timer.
-        if (pending && pending.fieldKey !== fieldKey) debounce.flush(pending.fieldKey);
-        pending = draft;
+        savedKeys.add(fieldKey);
         debounce.schedule(fieldKey, async () => {
           const msg: Message = { type: 'SAVE_ENTRY', payload };
-          if (value.length <= MAX_SECRET_DRAFT_LEN) sent = [...sent, draft].slice(-MAX_SENT_DRAFTS);
           const reply = await sendMessage(msg);
           if (!reply.ok) console.warn('typio-ng SAVE_ENTRY failed:', reply.error);
         });

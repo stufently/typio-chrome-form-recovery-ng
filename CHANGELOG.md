@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Text typed less than 750 ms before the page is reloaded or closed is saved.
 - The retention period is applied at browser start. The daily cleanup timer was
   restarted on every start and never fired in a browser that is closed at night.
-- The start of a card number or IBAN typed into an ordinary field is no longer
-  kept: digits saved during a pause are deleted once the number is complete.
+- A field where a card number or IBAN was typed, or that the page marks as a card
+  field, is no longer saved, and its earlier drafts are deleted. The start of the
+  number used to stay in the history.
 - Importing a file without settings keeps the current ones. It used to reset the
   blocklist and the retention period to the defaults.
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { isDraftOfSecret, isSensitive, isSensitiveValue } from '../../lib/sensitive';
+import { isCardField, isSensitive, isSensitiveValue } from '../../lib/sensitive';
 
 function input(attrs: Record<string, string>): HTMLInputElement {
   const el = document.createElement('input');
@@ -246,27 +246,14 @@ describe('isSensitive — form action URL', () => {
   });
 });
 
-describe('isDraftOfSecret', () => {
-  const PAN = '4111 1111 1111 1111';
-  const IBAN = 'DE89 3704 0044 0532 0130 00';
+describe('isCardField', () => {
   it.each([
-    ['4111 11', PAN, false, true],
-    ['4111-1111', PAN, true, true],
-    ['4112', PAN, true, true], // a typo corrected later
-    ['4111 111O 1111', PAN, true, true],
-    ['41111111111111112', PAN, true, true],
-    ['0812345678', PAN, false, false], // a phone number typed before, then removed
-    ['dear support', PAN, true, false],
-    ['call 4111', PAN, true, false],
-    ['DE89 37', IBAN, false, true],
-    ['de88 3704', IBAN, true, true],
-    ['DEB9 3704 0044 0532 0130 00', IBAN, true, true],
-    ['Dear', IBAN, true, false],
-    ['FR76 3000', IBAN, true, false],
-    ['123', '1234', true, true],
-    ['0812345678', '081234', true, false], // a phone number shortened to a code
-  ])('%s of %s, same typing %s: %s', (draft, secret, sameTyping, expected) => {
-    expect(isDraftOfSecret(draft, secret, sameTyping)).toBe(expected);
+    [{ autocomplete: 'billing cc-number' }, true],
+    [{ name: 'card_number', placeholder: 'Card number' }, true],
+    [{ name: 'phone', autocomplete: 'tel' }, false],
+    [{ name: 'otp' }, false],
+  ])('%o: %s', (attrs, expected) => {
+    expect(isCardField(input(attrs))).toBe(expected);
   });
 });
 

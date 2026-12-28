@@ -199,80 +199,47 @@ test.describe('Typio NG smoke', () => {
     await page.close();
   });
 
-  test('drops the pending start of a card number typed into a plain field', async () => {
+  // The path is part of the field key, so a closed field stays in its own test.
+  test('a field that held a card number is emptied and never saved again', async () => {
     const page = await context.newPage();
-    await page.goto(`${origin}/`);
-    await page.waitForTimeout(1_000);
-    await page.locator('#message').pressSequentially('4111 1111 1111 1111', { delay: 20 });
-    await page.waitForTimeout(1_200);
-
-    expect(await storedValues()).not.toContain('4111');
-    await page.close();
-  });
-
-  test('deletes the digits saved during pauses inside a card number', async () => {
-    const page = await context.newPage();
-    await page.goto(`${origin}/`);
+    await page.goto(`${origin}/closed-by-value`);
     await page.waitForTimeout(1_000);
     const field = page.locator('#message');
 
-    await field.fill('0812345678');
-    await field.blur();
-    await field.fill('');
     await field.pressSequentially('4111 1112');
-    // The pause that saves what is typed so far, with a typo noticed after it.
     await expect.poll(storedValues).toContain('4111 1112');
     // Changes the field key, as a form that recognises the card does.
     await field.evaluate((el) => el.setAttribute('placeholder', 'Visa'));
     await field.press('Backspace');
-    await field.pressSequentially('1 1111');
-    await expect.poll(storedValues).toContain('4111 1111 1111');
-    await field.evaluate((el) => el.setAttribute('autocomplete', 'cc-number'));
-    await field.pressSequentially(' 1111');
-
+    await field.pressSequentially('1 1111 1111');
     await expect.poll(storedValues).not.toContain('4111');
-    expect(await storedValues()).toContain('0812345678');
+
+    // Another new key, one the background has never been told about.
+    await field.evaluate((el) => el.setAttribute('placeholder', 'Your comment'));
+    for (const reload of [false, true]) {
+      if (reload) {
+        await page.reload();
+        await page.waitForTimeout(1_000);
+      }
+      await field.fill('typed after the card');
+      await field.blur();
+      await page.waitForTimeout(500);
+      expect(await storedValues()).not.toContain('typed after the card');
+    }
     await page.close();
   });
 
-  test('takes back digits after the page replaced the field, but not a phone pasted over', async () => {
+  test('a field the page turns into a card field loses its drafts', async () => {
     const page = await context.newPage();
-    await page.goto(`${origin}/`);
+    await page.goto(`${origin}/closed-by-attribute`);
     await page.waitForTimeout(1_000);
     const field = page.locator('#message');
 
-    await field.fill('0898765432');
-    await field.blur();
-    await field.evaluate((el: HTMLTextAreaElement) => {
-      el.value = '5555 5555 5555 4444';
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
-    });
-    await field.fill('');
-    await field.fill('5555 55');
+    await field.pressSequentially('5555 55');
     await expect.poll(storedValues).toContain('5555 55');
-    await field.evaluate((el: HTMLTextAreaElement) => {
-      const copy = el.cloneNode(true) as HTMLTextAreaElement;
-      copy.value = el.value;
-      el.replaceWith(copy);
-    });
-    await field.press('End');
-    await field.pressSequentially('55 5555 4444');
-
+    await field.evaluate((el) => el.setAttribute('autocomplete', 'cc-number'));
+    await field.pressSequentially('5');
     await expect.poll(storedValues).not.toContain('5555');
-    expect(await storedValues()).toContain('0898765432');
-    await page.close();
-  });
-
-  test('keeps the text a pasted card number replaced before it was saved', async () => {
-    const page = await context.newPage();
-    await page.goto(`${origin}/`);
-    await page.waitForTimeout(1_000);
-
-    await page.fill('#message', 'replaced by a paste');
-    await page.fill('#message', '4111 1111 1111 1111');
-
-    await expect.poll(storedValues).toContain('replaced by a paste');
-    expect(await storedValues()).not.toContain('4111');
     await page.close();
   });
 

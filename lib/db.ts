@@ -84,7 +84,7 @@ export interface NewEntry {
 }
 
 export interface PutResult {
-  /** Newly inserted id, OR the id of the existing entry whose updatedAt was bumped. */
+  /** Newly inserted id, OR the id of the existing entry whose updatedAt was bumped; 0 if the field is closed. */
   id: number;
   /** True if a new row was inserted; false if we bumped an existing duplicate. */
   inserted: boolean;
@@ -102,8 +102,13 @@ export async function putEntry(input: NewEntry, limits?: Partial<PutLimits>): Pr
   const db = await getDb();
   const now = Date.now();
 
-  const tx = db.transaction('entries', 'readwrite');
-  const store = tx.store;
+  // One transaction with the check: closing a field cannot slip in between.
+  const tx = db.transaction(['entries', 'fields'], 'readwrite');
+  if ((await tx.objectStore('fields').get(input.fieldKey))?.closed) {
+    await tx.done;
+    return { id: 0, inserted: false };
+  }
+  const store = tx.objectStore('entries');
   const dedupeIdx = store.index('by-dedupe');
   const fieldIdx = store.index('by-fieldKey');
   const hostIdx = store.index('by-host');
@@ -163,14 +168,15 @@ export async function importEntries(
   const db = await getDb();
   const now = Date.now();
 
-  const tx = db.transaction('entries', 'readwrite');
-  const store = tx.store;
+  const tx = db.transaction(['entries', 'fields'], 'readwrite');
+  const store = tx.objectStore('entries');
   const dedupeIdx = store.index('by-dedupe');
 
   const hostsToTrim = new Set<string>();
   const fieldsToTrim = new Set<string>();
 
   for (const input of inputs) {
+    if ((await tx.objectStore('fields').get(input.fieldKey))?.closed) continue;
     const dupKey = IDBKeyRange.only([input.host, input.fieldKey, input.textHash]);
     const existing = await dedupeIdx.get(dupKey);
     if (existing) {
@@ -340,6 +346,26 @@ export async function deleteOlderThan(cutoffMs: number): Promise<number> {
   return deleted;
 }
 
+/** Deletes every draft of the field and refuses new ones from now on. */
+export async function closeField(host: string, fieldKey: string): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(['entries', 'fields'], 'readwrite');
+  await tx.objectStore('fields').put({
+    fieldKey,
+    host,
+    lastSeen: Date.now(),
+    hints: {},
+    closed: true,
+  });
+  const range = IDBKeyRange.bound([host, fieldKey, -Infinity], [host, fieldKey, Infinity]);
+  let cursor = await tx.objectStore('entries').index('by-fieldKey').openCursor(range);
+  while (cursor) {
+    await cursor.delete();
+    cursor = await cursor.continue();
+  }
+  await tx.done;
+}
+
 export async function deleteByHost(host: string): Promise<number> {
   const db = await getDb();
   // Clear BOTH stores — leaving `fields` rows behind would retain metadata
@@ -411,7 +437,10 @@ export async function dumpAllEntries(): Promise<Entry[]> {
 
 export async function upsertFieldMeta(meta: FieldMeta): Promise<void> {
   const db = await getDb();
-  await db.put('fields', meta);
+  const tx = db.transaction('fields', 'readwrite');
+  const closed = (await tx.store.get(meta.fieldKey))?.closed;
+  await tx.store.put(closed ? { ...meta, closed } : meta);
+  await tx.done;
 }
 
 export async function getFieldMeta(fieldKey: string): Promise<FieldMeta | undefined> {

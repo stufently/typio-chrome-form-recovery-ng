@@ -3,9 +3,10 @@
 
 import { defineBackground } from 'wxt/utils/define-background';
 import browser from 'webextension-polyfill';
-import { onMessage, type MessageHandler } from '../lib/messaging';
+import { onMessage } from '../lib/messaging';
 import {
   putEntry,
+  closeField,
   importEntries,
   queryByHost,
   queryByFieldKey,
@@ -30,7 +31,7 @@ const MAX_VALUE_LEN = 200_000;
 const MAX_QUERY_LIMIT = 500;
 
 // Content scripts (senders whose URL is a web page, not one of our extension
-// pages) may only save, read and take back drafts of their own page. Everything
+// pages) may only save, read and close fields of their own page. Everything
 // else — export, import, settings, deletion — is reserved for extension pages.
 // This keeps a single compromised renderer from reading or wiping the whole
 // store (2026-07-10 review, finding 2). NOTE: popup/options can run inside a
@@ -40,7 +41,7 @@ const WEB_SENDER_ALLOWED: ReadonlySet<Message['type']> = new Set([
   'PING',
   'SAVE_ENTRY',
   'QUERY_ENTRIES',
-  'FORGET_VALUES',
+  'CLOSE_FIELD',
 ]);
 
 export default defineBackground(() => {
@@ -107,17 +108,7 @@ export default defineBackground(() => {
     }
   }
 
-  // A page sends FORGET_VALUES without waiting for its saves to finish, so the
-  // deletion waits for them here. Otherwise a save could land behind it.
-  let saves: Promise<unknown> = Promise.resolve();
-  onMessage(async (msg, sender) => {
-    if (msg.type === 'FORGET_VALUES') await saves;
-    const reply = handle(msg, sender);
-    if (msg.type === 'SAVE_ENTRY') saves = Promise.allSettled([saves, reply]).then(() => undefined);
-    return reply;
-  });
-
-  const handle: MessageHandler = async (msg, sender): Promise<MessageResponse> => {
+  onMessage(async (msg, sender): Promise<MessageResponse> => {
     const senderIsExtensionPage = (sender.url ?? '').startsWith(browser.runtime.getURL(''));
     if (!senderIsExtensionPage && !WEB_SENDER_ALLOWED.has(msg.type)) {
       return { ok: false, error: 'not-allowed-from-content-script' };
@@ -136,7 +127,7 @@ export default defineBackground(() => {
     }
 
     if (!senderIsExtensionPage && sender.tab?.incognito) {
-      if (msg.type === 'SAVE_ENTRY') return { ok: true };
+      if (msg.type === 'SAVE_ENTRY' || msg.type === 'CLOSE_FIELD') return { ok: true };
       if (msg.type === 'QUERY_ENTRIES') return { ok: true, data: { entries: [] } };
     }
 
@@ -192,13 +183,10 @@ export default defineBackground(() => {
         return { ok: true, data: { entries } };
       }
 
-      case 'FORGET_VALUES': {
+      case 'CLOSE_FIELD': {
         const host = senderUrl ? senderUrl.host : msg.host;
-        if (senderUrl && !msg.fieldKey.startsWith('o=' + senderUrl.origin + '|')) {
-          return { ok: true };
-        }
-        for (const entry of await queryByFieldKey(host, msg.fieldKey, { limit: Infinity })) {
-          if (msg.values.includes(entry.value)) await deleteEntry(entry.id as number);
+        if (!senderUrl || msg.fieldKey.startsWith('o=' + senderUrl.origin + '|')) {
+          await closeField(host, msg.fieldKey);
         }
         return { ok: true };
       }
@@ -277,5 +265,5 @@ export default defineBackground(() => {
         return { ok: false, error: 'unknown-message: ' + JSON.stringify(exhaustive) };
       }
     }
-  };
+  });
 });

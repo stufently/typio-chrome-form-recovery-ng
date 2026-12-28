@@ -35,10 +35,14 @@ const AUTOCOMPLETE_TOKEN_BLOCKLIST: ReadonlyArray<RegExp> = [
   /^webauthn$/i,
 ];
 
-const NAME_LIKE_PATTERNS: ReadonlyArray<RegExp> = [
+const CARD_NAME_PATTERNS: ReadonlyArray<RegExp> = [
   /\bcard(?:[-_\s]?(?:num(?:ber)?|no))?\b/i,
   /\bcredit[-_\s]?card\b/i,
   /\bcc[-_\s]?(?:num(?:ber)?|no)\b/i,
+];
+
+const NAME_LIKE_PATTERNS: ReadonlyArray<RegExp> = [
+  ...CARD_NAME_PATTERNS,
   /\bcvv\b/i,
   /\bcvc\b/i,
   /\bcsc\b/i,
@@ -145,6 +149,12 @@ export function isSensitive(el: Editable, ctx: SensitiveContext = {}): boolean {
   return false;
 }
 
+/** Whether the page itself says that the field takes a card. */
+export function isCardField(el: Editable): boolean {
+  if (/(?:^|\s)cc-/i.test(el.autocomplete || '')) return true;
+  return collectNameHaystacks(el).some((h) => CARD_NAME_PATTERNS.some((re) => re.test(h)));
+}
+
 function collectNameHaystacks(el: Editable): string[] {
   const out: string[] = [];
   push(out, el.name);
@@ -208,15 +218,20 @@ export interface SensitiveValueContext {
   fieldKey?: string;
 }
 
-/** Returns true if the value itself looks like a secret and must not be saved. */
-export function isSensitiveValue(value: string, ctx?: SensitiveValueContext): boolean {
+/** Whether the value is a complete card number or IBAN. */
+export function isCardOrIban(value: string): boolean {
   const compact = value.replace(/[\s-]/g, '');
 
   // Card PAN: 13-19 digits passing Luhn (allowing space/dash separators).
   if (/^\d{13,19}$/.test(compact) && luhnValid(compact)) return true;
 
   // IBAN: country code + check digits + BBAN.
-  if (IBAN_RE.test(compact) && ibanChecksumValid(compact)) return true;
+  return IBAN_RE.test(compact) && ibanChecksumValid(compact);
+}
+
+/** Returns true if the value itself looks like a secret and must not be saved. */
+export function isSensitiveValue(value: string, ctx?: SensitiveValueContext): boolean {
+  if (isCardOrIban(value)) return true;
 
   // OTP/PIN-like: a short bare digit string has near-zero recovery value and a
   // real chance of being a one-time code — skip it.
@@ -227,24 +242,6 @@ export function isSensitiveValue(value: string, ctx?: SensitiveValueContext): bo
   }
 
   return false;
-}
-
-/**
- * True if `draft` is `secret` typed only in part or, when both were typed
- * without emptying the field in between, with a typo. Neither looks like a
- * secret on its own, so only the finished value tells them apart.
- */
-export function isDraftOfSecret(draft: string, secret: string, sameTyping: boolean): boolean {
-  const part = draft.replace(/[\s-]/g, '');
-  const whole = secret.replace(/[\s-]/g, '');
-  if (whole.startsWith(part)) return true;
-  // A short code says nothing about longer digits, such as a phone number.
-  if (!sameTyping || whole.length < 13) return false;
-  // Mostly digits rather than all: the typo may be a letter, O for 0.
-  return /^\d+$/.test(whole)
-    ? part.replace(/\D/g, '').length * 2 > part.length
-    : part.slice(0, 2).toUpperCase() === whole.slice(0, 2).toUpperCase() &&
-        /^[A-Z0-9]*\d[A-Z0-9]*$/i.test(part);
 }
 
 function ibanChecksumValid(iban: string): boolean {
