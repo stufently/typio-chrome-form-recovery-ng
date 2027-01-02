@@ -104,6 +104,7 @@ Implementation: see `lib/sensitive.ts` and `lib/blacklist.ts` (TBD). Unit tests 
 
 ## Data minimization
 
+- A field where a complete card number (alone or inside other text) or an IBAN (alone) was typed is closed (`CLOSE_FIELD`): its drafts are deleted and new ones refused. An unfinished number is not recognised and stays until the retention period ends.
 - Empty values are not stored.
 - Values shorter than 2 characters are not stored (likely typos).
 - Dedupe key: `fieldKey + sha256(value)` — typing the same draft twice does not double-store.

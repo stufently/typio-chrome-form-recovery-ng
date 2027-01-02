@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { isSensitive, isSensitiveValue } from '../../lib/sensitive';
+import { isCardField, isCardOrIban, isSensitive, isSensitiveValue } from '../../lib/sensitive';
 
 function input(attrs: Record<string, string>): HTMLInputElement {
   const el = document.createElement('input');
@@ -243,6 +243,62 @@ describe('isSensitive — form action URL', () => {
     form.appendChild(el);
     document.body.appendChild(form);
     expect(isSensitive(el)).toBe(true);
+  });
+});
+
+describe('isCardField', () => {
+  it.each([
+    [{ autocomplete: 'billing cc-number' }, true],
+    [{ name: 'card_number', placeholder: 'Card number' }, true],
+    [{ name: 'phone', autocomplete: 'tel' }, false],
+    [{ name: 'otp' }, false],
+  ])('%o: %s', (attrs, expected) => {
+    expect(isCardField(input(attrs))).toBe(expected);
+  });
+});
+
+describe('isCardOrIban', () => {
+  it.each([
+    'my card is 4111 1111 1111 1111',
+    'Карта:4111111111111111, спасибо',
+    '4111 1111 1111 1111 12/28 123',
+    '2 4111-1111-1111-1111',
+    'visa 4111.1111.1111.1111.',
+    'pay with 4111\xa01111\xa01111\xa01111 please',
+    'line one\n5555 5555 5555 4444\nline three',
+    'mir 2200 0000 0000 0004',
+    'amex 3782 822463 10005',
+    'diners 3056 930902 5904',
+    '41111111 11111111',
+    'Карта 41111111 11111111',
+    '41111111.11111111',
+    'card 411111 1111111111',
+    'card 4000000000000000006 ok',
+    'card 3530 1113 3330 0000 ok',
+    'карта 4111 1111 1111 1111 12/27 123',
+    'card 4111 1111 1111 1111 1227 123',
+    'card 4111 1111 1111 1111 - 5000 roubles',
+    'card 4111111111111111 5000 roubles',
+  ])('finds the card in %j', (value) => {
+    expect(isCardOrIban(value)).toBe(true);
+    expect(isSensitiveValue(value)).toBe(true);
+  });
+
+  it.each([
+    ['an unfinished number', 'my card is 4111 1111 1111 111'],
+    ['a failed checksum', 'my card is 4111 1111 1111 1112'],
+    ['part of a longer number', 'ref 41111111111111110000'],
+    ['the start of a longer number in groups', '6011 1111 1111 1117 0000'],
+    ['a short group in the middle', 'ref 4111 1111 111 11111'],
+    ['an order number that passes Luhn', '1234567812345670'],
+    ['an order number in text', 'order 1234567812345670 is late'],
+    ['two dates', 'from 2026-12-27 2026-12-28'],
+    ['phones', 'call +7 999 123-45-67 or +44 20 7946 0958'],
+    ['digits after a plus', 'call +4111111111111111'],
+    ['numbers on separate lines', '4111\n1111\n1111\n1111 items'],
+    ['a decimal fraction', 'ratio 0.4111111111111111'],
+  ])('leaves %s alone', (_name, value) => {
+    expect(isCardOrIban(value)).toBe(false);
   });
 });
 

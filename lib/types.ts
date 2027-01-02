@@ -37,6 +37,8 @@ export interface FieldMeta {
   fieldKey: string;
   host: string;
   lastSeen: number;
+  /** A card number or IBAN was typed here: nothing from this field is saved. */
+  closed?: true;
   hints: {
     name?: string;
     id?: string;
@@ -93,6 +95,8 @@ export type Message =
       limit?: number;
     }
   | { type: 'DELETE_ENTRY'; id: number }
+  /** Sent by a page about its own field: delete its drafts and save no more. */
+  | { type: 'CLOSE_FIELD'; host: string; fieldKey: string }
   | { type: 'OPEN_RECOVERY_DIALOG' }
   | { type: 'CONTEXT_MENU_RECOVER' }
   | { type: 'RESTORE_ENTRY'; payload: RestoreEntryPayload }

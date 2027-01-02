@@ -6,6 +6,9 @@ import browser from 'webextension-polyfill';
 import { onMessage } from '../lib/messaging';
 import {
   putEntry,
+  closeField,
+  closedFieldKeys,
+  deleteByValue,
   importEntries,
   queryByHost,
   queryByFieldKey,
@@ -20,7 +23,7 @@ import { sha256Hex } from '../lib/hash';
 import { getSettings, setSettings } from '../lib/settings';
 import { isHostnameBlocklisted, isUrlInSensitiveCategory } from '../lib/blacklist';
 import { isRestrictedHost } from '../lib/restricted-pages';
-import { isSensitiveValue } from '../lib/sensitive';
+import { isCardOrIban, isSensitiveValue } from '../lib/sensitive';
 import { buildExport, parseImport } from '../lib/export-import';
 import type { Message, MessageResponse, ImportSummary } from '../lib/types';
 
@@ -30,7 +33,7 @@ const MAX_VALUE_LEN = 200_000;
 const MAX_QUERY_LIMIT = 500;
 
 // Content scripts (senders whose URL is a web page, not one of our extension
-// pages) may only save and read drafts scoped to their own page. Everything
+// pages) may only save, read and close fields of their own page. Everything
 // else — export, import, settings, deletion — is reserved for extension pages.
 // This keeps a single compromised renderer from reading or wiping the whole
 // store (2026-07-10 review, finding 2). NOTE: popup/options can run inside a
@@ -40,10 +43,14 @@ const WEB_SENDER_ALLOWED: ReadonlySet<Message['type']> = new Set([
   'PING',
   'SAVE_ENTRY',
   'QUERY_ENTRIES',
+  'CLOSE_FIELD',
 ]);
 
 export default defineBackground(() => {
   const ensureAlarms = async (): Promise<void> => {
+    // Creating it again restarts the 24 hours, and in a browser started daily the
+    // cleanup would never run.
+    if (await browser.alarms.get(CLEANUP_ALARM)) return;
     await browser.alarms.create(CLEANUP_ALARM, { periodInMinutes: 60 * 24 });
   };
 
@@ -61,13 +68,18 @@ export default defineBackground(() => {
     });
   };
 
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener(({ reason }) => {
     void ensureAlarms();
     void ensureContextMenu();
+    // Older versions saved card numbers that this one recognises.
+    if (reason === 'update') {
+      deleteByValue(isCardOrIban).catch((e) => console.error('typio-ng cleanup failed', e));
+    }
   });
 
   browser.runtime.onStartup.addListener(() => {
     void ensureAlarms();
+    void runCleanup();
     void ensureContextMenu();
   });
 
@@ -121,7 +133,7 @@ export default defineBackground(() => {
     }
 
     if (!senderIsExtensionPage && sender.tab?.incognito) {
-      if (msg.type === 'SAVE_ENTRY') return { ok: true };
+      if (msg.type === 'SAVE_ENTRY' || msg.type === 'CLOSE_FIELD') return { ok: true };
       if (msg.type === 'QUERY_ENTRIES') return { ok: true, data: { entries: [] } };
     }
 
@@ -177,6 +189,14 @@ export default defineBackground(() => {
         return { ok: true, data: { entries } };
       }
 
+      case 'CLOSE_FIELD': {
+        const host = senderUrl ? senderUrl.host : msg.host;
+        if (!senderUrl || msg.fieldKey.startsWith('o=' + senderUrl.origin + '|')) {
+          await closeField(host, msg.fieldKey);
+        }
+        return { ok: true };
+      }
+
       case 'DELETE_ENTRY':
         await deleteEntry(msg.id);
         return { ok: true };
@@ -204,7 +224,7 @@ export default defineBackground(() => {
         const seen = new Set<string>(
           existing.map((e) => e.host + '|' + e.fieldKey + '|' + e.textHash),
         );
-        const parsed = parseImport(msg.bundle, seen, msg.byteSize);
+        const parsed = parseImport(msg.bundle, seen, msg.byteSize, await closedFieldKeys());
         if (!parsed.ok) {
           const summary: ImportSummary = { ...parsed.summary, ok: false, reason: parsed.reason };
           return { ok: true, data: { summary } };

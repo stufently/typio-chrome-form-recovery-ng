@@ -9,12 +9,12 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import browser from 'webextension-polyfill';
 import { createDebouncer } from '../lib/debounce';
 import { generateFieldKey, isCandidateField } from '../lib/field-key';
-import { isSensitive, isSensitiveValue } from '../lib/sensitive';
+import { isCardField, isCardOrIban, isSensitive, isSensitiveValue } from '../lib/sensitive';
 import { isHostnameBlocklisted, isUrlInSensitiveCategory } from '../lib/blacklist';
 import { isRestrictedLocation } from '../lib/restricted-pages';
 import { sendMessage } from '../lib/messaging';
 import { getSettings } from '../lib/settings';
-import type { Entry, Message, RestoreEntryPayload, Settings } from '../lib/types';
+import type { Entry, Message, RestoreEntryPayload, SaveEntryPayload, Settings } from '../lib/types';
 import { renderRecoveryDialog, type RecoveryDialogHandle } from '../components/recovery-dialog';
 
 const DEBOUNCE_MS = 750;
@@ -44,7 +44,7 @@ export default defineContentScript({
       }
     });
 
-    const debounce = createDebouncer<string>(DEBOUNCE_MS);
+    const debounce = createDebouncer<HTMLElement>(DEBOUNCE_MS);
     const seen = new WeakSet<HTMLElement>();
     let lastFocusedEditable: WeakRef<Editable> | null = null;
 
@@ -92,34 +92,80 @@ export default defineContentScript({
           element: el,
         });
 
+      // What the element holds on the current route. A single-page app may keep the
+      // element and change the path, and drafts of another route are another field.
+      // The keys are all those it was saved under: the key contains the placeholder
+      // and autocomplete, which a page may change while the user types.
+      const openField = () => ({
+        pathname: location.pathname,
+        keys: new Set<string>(),
+        closed: false,
+      });
+      let field = openField();
+      let waiting = '';
+
+      const closeField = (target: typeof field) => {
+        target.closed = true;
+        for (const fieldKey of target.keys) {
+          void sendMessage({ type: 'CLOSE_FIELD', host: location.host, fieldKey }).then((reply) => {
+            if (!reply.ok) console.warn('typio-ng CLOSE_FIELD failed:', reply.error);
+          });
+        }
+      };
+
+      // Everything is decided here, once the typing stops: a longer number may look
+      // like a card halfway, and the page may mark the field after the last input.
+      const settle = async (
+        target: typeof field,
+        payload: SaveEntryPayload,
+        wasCardField: boolean,
+      ) => {
+        waiting = '';
+        if (target.closed) return;
+        const { fieldKey, value, type, pathname } = payload;
+        // Also when nothing was saved by this page: an earlier visit may have.
+        target.keys.add(fieldKey);
+        const isCard = wasCardField || (isCardField(el) && pathname === location.pathname);
+        if (isCard || isCardOrIban(value)) return closeField(target);
+        if (isSensitive(el, { pathname })) return;
+        if (isSensitiveValue(value, { type, fieldKey })) return;
+        if (isHostnameBlocklisted(location.hostname, settings.blocklistHostnames)) return;
+        const reply = await sendMessage({ type: 'SAVE_ENTRY', payload });
+        if (!reply.ok) console.warn('typio-ng SAVE_ENTRY failed:', reply.error);
+      };
+
       const onInput = () => {
+        if (field.pathname !== location.pathname) {
+          debounce.flush(el);
+          field = openField();
+        }
+        if (field.closed) return;
         const value = el.value;
         // A pending debounced save is deliberately NOT cancelled when the value
         // drops below the minimum: recovering text the user just deleted is the
         // point of this extension.
         if (value.length < MIN_VALUE_LEN || value.length > MAX_VALUE_LEN) return;
-        if (isSensitive(el, { pathname: location.pathname })) return;
-        const fieldKey = computeKey();
-        if (isSensitiveValue(value, { type: fieldType(el), fieldKey })) return;
-        if (isHostnameBlocklisted(location.hostname, settings.blocklistHostnames)) return;
+        // Now as well as later: a "show password" button makes it a text field.
+        const wasCardField = isCardField(el);
+        if (!wasCardField && isSensitive(el, { pathname: location.pathname })) return;
+        // Deleting from a complete number would leave most of it to be saved.
+        if (value.length < waiting.length && isCardOrIban(waiting)) return;
+        waiting = value;
+        const target = field;
         const payload = {
           host: location.host,
           origin: location.origin,
           pathname: location.pathname,
-          fieldKey,
+          fieldKey: computeKey(),
           value,
           type: fieldType(el),
         };
-        debounce.schedule(fieldKey, async () => {
-          const msg: Message = { type: 'SAVE_ENTRY', payload };
-          const reply = await sendMessage(msg);
-          if (!reply.ok) console.warn('typio-ng SAVE_ENTRY failed:', reply.error);
-        });
+        debounce.schedule(el, () => settle(target, payload, wasCardField));
       };
 
       const onBlur = () => {
         if (el.value.length < MIN_VALUE_LEN) return;
-        debounce.flush(computeKey());
+        debounce.flush(el);
       };
 
       el.addEventListener('input', onInput, { passive: true });

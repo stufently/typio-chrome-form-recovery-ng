@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2027-01-02
+
+### Fixed
+
+- A card number inside other text, or written with dots, is recognised: the field
+  is closed and its earlier drafts, with the first digits, are deleted. The whole
+  number used to be saved.
+- A long order number that only passes the card checksum no longer closes the
+  field. It is still not saved when it is the only text there. Nor does a longer
+  number whose first digits look like a card, unless typing pauses there.
+- A number in groups that goes on after the first 16 digits is not taken for a card.
+- A field that the page marks as a card field just after the last key is not saved,
+  and drafts of earlier visits to it are deleted.
+- Text typed into a password field stays unsaved when the page then shows it.
+- In a single-page app a card number closes the field on its own page path only.
+- Import leaves out drafts with a card number or a lone IBAN and drafts of closed
+  fields, and counts them as invalid.
+- Drafts with a card number or a lone IBAN saved by older versions are deleted when
+  the extension is updated.
+
 ## 2027-01-01
 
 ### Security
@@ -18,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Text typed less than 750 ms before the page is reloaded or closed is saved.
+- The retention period is applied at browser start. The daily cleanup timer was
+  restarted on every start and never fired in a browser that is closed at night.
+- A field where a card number or IBAN was typed, or that the page marks as a card
+  field, is no longer saved, and its earlier drafts are deleted. The start of the
+  number used to stay in the history.
 - Importing a file without settings keeps the current ones. It used to reset the
   blocklist and the retention period to the defaults.
 
