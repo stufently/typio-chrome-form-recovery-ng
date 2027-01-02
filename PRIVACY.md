@@ -37,7 +37,7 @@ The extension will **refuse to save** any of the following, even if you type int
 
 This is enforced before the value ever leaves the page context.
 
-A card number or IBAN typed into an ordinary field is recognised only when it is complete. From then on nothing typed into that field is saved, and every draft saved from it before is deleted. The extension remembers which field it was, without the number, until the field has not been used for the retention period or you clear the site's data. A number you never finish looks like any other text and is kept until the retention period ends.
+A card number typed into an ordinary field, alone or inside other text, is recognised only when it is complete. So is an IBAN, but only when it is alone in the field. From then on nothing typed into that field is saved, and every draft saved from it before is deleted. The extension remembers which field it was, without the number, until the field has not been used for the retention period or you clear the site's data. A number you never finish looks like any other text and is kept until the retention period ends.
 
 ## Retention
 

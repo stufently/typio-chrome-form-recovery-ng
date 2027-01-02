@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 2027-01-02
+
+### Fixed
+
+- A card number inside other text, or written with dots, is recognised: the field
+  is closed and its earlier drafts, with the first digits, are deleted. The whole
+  number used to be saved.
+- A long order number that only passes the card checksum no longer closes the
+  field. It is still not saved when it is the only text there.
+
 ## 2027-01-01
 
 ### Security

@@ -229,6 +229,33 @@ test.describe('Typio NG smoke', () => {
     await page.close();
   });
 
+  test('a card number inside other text takes its first digits along', async () => {
+    const page = await context.newPage();
+    await page.goto(`${origin}/card-in-text`);
+    await page.waitForTimeout(1_000);
+    const field = page.locator('#message');
+    const other = page.locator('#name');
+
+    // An ordinary number that passes the card checksum does not close its field.
+    await other.fill('1234567812345670');
+    await other.fill('order 1234567812345670');
+    await field.pressSequentially('Charge my card 4111 11 1111 1111');
+    await expect.poll(storedValues).toContain('Charge my card 4111 11 1111 1111');
+    expect(await storedValues()).toContain('order 1234567812345670');
+    // The two missing digits go into the middle.
+    for (let i = 0; i < ' 1111 1111'.length; i++) await field.press('ArrowLeft');
+    await field.pressSequentially('11');
+    await expect.poll(storedValues).not.toContain('4111');
+    await field.press('End');
+    await field.pressSequentially(', thanks');
+    await field.blur();
+    await page.waitForTimeout(500);
+
+    expect(await storedValues()).not.toContain('Charge my card');
+    expect(await storedValues()).toContain('order 1234567812345670');
+    await page.close();
+  });
+
   test('a field the page turns into a card field loses its drafts', async () => {
     const page = await context.newPage();
     await page.goto(`${origin}/closed-by-attribute`);

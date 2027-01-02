@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { isCardField, isSensitive, isSensitiveValue } from '../../lib/sensitive';
+import { isCardField, isCardOrIban, isSensitive, isSensitiveValue } from '../../lib/sensitive';
 
 function input(attrs: Record<string, string>): HTMLInputElement {
   const el = document.createElement('input');
@@ -254,6 +254,40 @@ describe('isCardField', () => {
     [{ name: 'otp' }, false],
   ])('%o: %s', (attrs, expected) => {
     expect(isCardField(input(attrs))).toBe(expected);
+  });
+});
+
+describe('isCardOrIban', () => {
+  it.each([
+    'my card is 4111 1111 1111 1111',
+    'Карта:4111111111111111, спасибо',
+    '4111 1111 1111 1111 12/28 123',
+    '2 4111-1111-1111-1111',
+    'visa 4111.1111.1111.1111.',
+    'pay with 4111\xa01111\xa01111\xa01111 please',
+    'line one\n5555 5555 5555 4444\nline three',
+    'mir 2200 0000 0000 0004',
+    'amex 3782 822463 10005',
+    'diners 3056 930902 5904',
+    '41111111 11111111',
+  ])('finds the card in %j', (value) => {
+    expect(isCardOrIban(value)).toBe(true);
+    expect(isSensitiveValue(value)).toBe(true);
+  });
+
+  it.each([
+    ['an unfinished number', 'my card is 4111 1111 1111 111'],
+    ['a failed checksum', 'my card is 4111 1111 1111 1112'],
+    ['part of a longer number', 'ref 41111111111111110000'],
+    ['an order number that passes Luhn', '1234567812345670'],
+    ['an order number in text', 'order 1234567812345670 is late'],
+    ['two dates', 'from 2026-12-27 2026-12-28'],
+    ['phones', 'call +7 999 123-45-67 or +44 20 7946 0958'],
+    ['digits after a plus', 'call +4111111111111111'],
+    ['numbers on separate lines', '4111\n1111\n1111\n1111 items'],
+    ['a decimal fraction', 'ratio 0.4111111111111111'],
+  ])('leaves %s alone', (_name, value) => {
+    expect(isCardOrIban(value)).toBe(false);
   });
 });
 

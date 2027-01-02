@@ -213,17 +213,40 @@ function collectNameHaystacks(el: Editable): string[] {
 
 const IBAN_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/i;
 
+// Lengths and first digits of the networks in use. Luhn alone passes one in ten
+// order numbers, and a field is closed for good on a match.
+const CARD_RE =
+  /^(?:4\d{15}(?:\d{3})?|3[47]\d{13}|3[0689]\d{12}|(?:2[2-7]|35|5\d)\d{14}|6\d{15,18})$/;
+
+// How a card is written inside other text. Only these groupings, and never
+// across a line break: joining any digits would make a card out of two dates or
+// phone numbers. The lookahead lets matches overlap ("2 4111 1111 …").
+const SEP = String.raw`(?:[^\S\r\n]|[.\p{Pd}]){1,3}`;
+const CARDS_IN_TEXT: ReadonlyArray<RegExp> = [
+  String.raw`\d{14,19}`,
+  String.raw`\d{4}(?:${SEP}\d{4}){3}`,
+  String.raw`\d{4}(?:${SEP}\d{4}){3}${SEP}\d{3}`,
+  String.raw`\d{4}${SEP}\d{6}${SEP}\d{4,5}`,
+  // Not after "+" (a phone) or a decimal point.
+].map((layout) => new RegExp(String.raw`(?<![\d+]|\d[.,])(?=(${layout})(?!\d))`, 'gu'));
+
 export interface SensitiveValueContext {
   type?: string;
   fieldKey?: string;
 }
 
-/** Whether the value is a complete card number or IBAN. */
+/** Whether the value contains a complete card number or is an IBAN. */
 export function isCardOrIban(value: string): boolean {
   const compact = value.replace(/[\s-]/g, '');
+  const isCard = (digits: string) => CARD_RE.test(digits) && luhnValid(digits);
 
-  // Card PAN: 13-19 digits passing Luhn (allowing space/dash separators).
-  if (/^\d{13,19}$/.test(compact) && luhnValid(compact)) return true;
+  // Alone in the field it counts in any grouping.
+  if (isCard(compact)) return true;
+  for (const re of CARDS_IN_TEXT) {
+    for (const match of value.matchAll(re)) {
+      if (isCard(match[1]!.replace(/\D/g, ''))) return true;
+    }
+  }
 
   // IBAN: country code + check digits + BBAN.
   return IBAN_RE.test(compact) && ibanChecksumValid(compact);
@@ -232,6 +255,10 @@ export function isCardOrIban(value: string): boolean {
 /** Returns true if the value itself looks like a secret and must not be saved. */
 export function isSensitiveValue(value: string, ctx?: SensitiveValueContext): boolean {
   if (isCardOrIban(value)) return true;
+
+  // Any 13-19 digits passing Luhn: not surely a card, so the field stays open.
+  const compact = value.replace(/[\s-]/g, '');
+  if (/^\d{13,19}$/.test(compact) && luhnValid(compact)) return true;
 
   // OTP/PIN-like: a short bare digit string has near-zero recovery value and a
   // real chance of being a one-time code — skip it.
