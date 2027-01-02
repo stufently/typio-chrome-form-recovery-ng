@@ -115,20 +115,21 @@ export default defineContentScript({
 
       // Everything is decided here, once the typing stops: a longer number may look
       // like a card halfway, and the page may mark the field after the last input.
-      const settle = async (target: typeof field, payload: SaveEntryPayload) => {
+      const settle = async (
+        target: typeof field,
+        payload: SaveEntryPayload,
+        wasCardField: boolean,
+      ) => {
         waiting = '';
         if (target.closed) return;
         const { fieldKey, value, type, pathname } = payload;
-        if (isCardField(el) && pathname === location.pathname) return closeField(target);
-        if (isCardOrIban(value)) {
-          // Also when nothing was saved by this page: an earlier visit may have.
-          target.keys.add(fieldKey);
-          return closeField(target);
-        }
+        // Also when nothing was saved by this page: an earlier visit may have.
+        target.keys.add(fieldKey);
+        const isCard = wasCardField || (isCardField(el) && pathname === location.pathname);
+        if (isCard || isCardOrIban(value)) return closeField(target);
         if (isSensitive(el, { pathname })) return;
         if (isSensitiveValue(value, { type, fieldKey })) return;
         if (isHostnameBlocklisted(location.hostname, settings.blocklistHostnames)) return;
-        target.keys.add(fieldKey);
         const reply = await sendMessage({ type: 'SAVE_ENTRY', payload });
         if (!reply.ok) console.warn('typio-ng SAVE_ENTRY failed:', reply.error);
       };
@@ -144,6 +145,9 @@ export default defineContentScript({
         // drops below the minimum: recovering text the user just deleted is the
         // point of this extension.
         if (value.length < MIN_VALUE_LEN || value.length > MAX_VALUE_LEN) return;
+        // Now as well as later: a "show password" button makes it a text field.
+        const wasCardField = isCardField(el);
+        if (!wasCardField && isSensitive(el, { pathname: location.pathname })) return;
         // Deleting from a complete number would leave most of it to be saved.
         if (value.length < waiting.length && isCardOrIban(waiting)) return;
         waiting = value;
@@ -156,7 +160,7 @@ export default defineContentScript({
           value,
           type: fieldType(el),
         };
-        debounce.schedule(el, () => settle(target, payload));
+        debounce.schedule(el, () => settle(target, payload, wasCardField));
       };
 
       const onBlur = () => {

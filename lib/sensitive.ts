@@ -224,7 +224,7 @@ const CARD_RE =
 // Not after "+" (a phone) or a decimal point.
 const SEP = String.raw`(?:[^\S\r\n]|[.\p{Pd}]){1,3}`;
 const DIGIT_GROUPS_RE = new RegExp(
-  String.raw`(?<![\d+]|\d[.,])(?=(\d{4,}(?:${SEP}\d{3,}){0,4}))`,
+  String.raw`(?<![\d+]|\d[.,])(?=(\d{4,}(?:${SEP}\d{3,}){0,5}))`,
   'gu',
 );
 
@@ -241,11 +241,17 @@ export function isCardOrIban(value: string): boolean {
   // Alone in the field it counts in any grouping.
   if (isCard(compact)) return true;
   for (const match of value.matchAll(DIGIT_GROUPS_RE)) {
+    const groups = [...match[1]!.matchAll(/(\D*)(\d+)/g)];
     let digits = '';
-    for (const group of match[1]!.match(/\d+/g)!) {
-      digits += group;
-      if (isCard(digits)) return true;
-      if (group.length < 4) break;
+    for (const [i, [, sep, group]] of groups.entries()) {
+      digits += group!;
+      const next = groups[i + 1];
+      // The same separator and four more digits: a longer number, unless they
+      // are an expiry date (MMYY).
+      const goesOn =
+        i > 0 && next?.[1] === sep && /^(?!(?:0[1-9]|1[0-2])\d\d$)\d{4}/.test(next![2]!);
+      if (isCard(digits) && !goesOn) return true;
+      if (group!.length < 4) break;
     }
   }
 

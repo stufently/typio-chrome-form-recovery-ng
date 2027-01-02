@@ -15,7 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A long order number that only passes the card checksum no longer closes the
   field. It is still not saved when it is the only text there. Nor does a longer
   number whose first digits look like a card, unless typing pauses there.
-- A field that the page marks as a card field just after the last key is not saved.
+- A number in groups that goes on after the first 16 digits is not taken for a card.
+- A field that the page marks as a card field just after the last key is not saved,
+  and drafts of earlier visits to it are deleted.
+- Text typed into a password field stays unsaved when the page then shows it.
 - In a single-page app a card number closes the field on its own page path only.
 - Import leaves out drafts with a card number or a lone IBAN and drafts of closed
   fields, and counts them as invalid.

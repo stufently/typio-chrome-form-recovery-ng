@@ -270,18 +270,52 @@ test.describe('Typio NG smoke', () => {
     await page.close();
   });
 
-  test('a field marked as a card field after the last input is not saved', async () => {
-    const page = await context.newPage();
-    await page.goto(`${origin}/marked-late`);
-    await page.waitForTimeout(1_000);
-    const field = page.locator('#message');
+  // Each on its own path: a field closed by one case would hide the next.
+  for (const [name, before, text, after] of [
+    ['a card field', null, '6011 00', ['autocomplete', 'cc-number']],
+    ['a code field', null, 'late plain words', ['autocomplete', 'one-time-code']],
+    ['a shown password', ['type', 'password'], 'hunter3 words', ['type', 'text']],
+    ['a card field no more', ['autocomplete', 'cc-number'], '6011 01', ['autocomplete', 'off']],
+  ] as const) {
+    test(`what was typed is not saved when the page changes the field: ${name}`, async () => {
+      const page = await context.newPage();
+      await page.goto(`${origin}/changed/${text.replace(/\W/g, '')}`);
+      await page.waitForTimeout(1_000);
+      const field = page.locator('#name');
+      const set = ([attr, value]: readonly [string, string]) =>
+        field.evaluate((el, a) => el.setAttribute(a[0]!, a[1]!), [attr, value]);
 
-    await field.pressSequentially('6011 00');
-    await field.evaluate((el) => el.setAttribute('autocomplete', 'cc-number'));
-    await page.waitForTimeout(1_200);
-    expect(await storedValues()).not.toContain('6011');
-    await page.close();
-  });
+      if (before) await set(before);
+      await field.fill(text);
+      await set(after);
+      await page.waitForTimeout(1_200);
+      expect(await storedValues()).not.toContain(text);
+      await page.close();
+    });
+  }
+
+  for (const [name, text, attribute] of [
+    ['the number is completed', '4111 1111 1111 1111', 'off'],
+    ['the page marks the field', 'x1', 'cc-number'],
+  ] as const) {
+    test(`drafts of an earlier visit go when ${name}`, async () => {
+      const page = await context.newPage();
+      await page.goto(`${origin}/earlier-visit/${attribute}`);
+      await page.waitForTimeout(1_000);
+      const field = page.locator('#message');
+
+      await field.fill('earlier 4111 11');
+      await expect.poll(storedValues).toContain('earlier 4111 11');
+      await page.reload();
+      await page.waitForTimeout(1_000);
+      await field.fill(text);
+      if (attribute === 'cc-number') {
+        await field.evaluate((el) => el.setAttribute('autocomplete', 'cc-number'));
+      }
+      await expect.poll(storedValues).not.toContain('earlier 4111 11');
+      await page.close();
+    });
+  }
 
   test('a longer number that starts like a card keeps the field open', async () => {
     const page = await context.newPage();
@@ -333,6 +367,24 @@ test.describe('Typio NG smoke', () => {
     expect(text).toContain('written on route a');
     expect(text).toContain('the end of route a');
     expect(text).not.toContain('5105');
+    await page.close();
+  });
+
+  test('a card field on the next route leaves the drafts of this one', async () => {
+    const page = await context.newPage();
+    await page.goto(`${origin}/route-d`);
+    await page.waitForTimeout(1_000);
+    const field = page.locator('#message');
+
+    await field.fill('written on route d');
+    await expect.poll(storedValues).toContain('written on route d');
+    await field.fill('more on route d');
+    await field.evaluate((el) => {
+      history.pushState(null, '', '/route-e');
+      el.setAttribute('autocomplete', 'cc-number');
+    });
+    await page.waitForTimeout(1_200);
+    expect(await storedValues()).toContain('written on route d');
     await page.close();
   });
 

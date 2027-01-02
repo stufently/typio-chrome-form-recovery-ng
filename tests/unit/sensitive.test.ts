@@ -273,6 +273,12 @@ describe('isCardOrIban', () => {
     'Карта 41111111 11111111',
     '41111111.11111111',
     'card 411111 1111111111',
+    'card 4000000000000000006 ok',
+    'card 3530 1113 3330 0000 ok',
+    'карта 4111 1111 1111 1111 12/27 123',
+    'card 4111 1111 1111 1111 1227 123',
+    'card 4111 1111 1111 1111 - 5000 roubles',
+    'card 4111111111111111 5000 roubles',
   ])('finds the card in %j', (value) => {
     expect(isCardOrIban(value)).toBe(true);
     expect(isSensitiveValue(value)).toBe(true);
@@ -282,6 +288,8 @@ describe('isCardOrIban', () => {
     ['an unfinished number', 'my card is 4111 1111 1111 111'],
     ['a failed checksum', 'my card is 4111 1111 1111 1112'],
     ['part of a longer number', 'ref 41111111111111110000'],
+    ['the start of a longer number in groups', '6011 1111 1111 1117 0000'],
+    ['a short group in the middle', 'ref 4111 1111 111 11111'],
     ['an order number that passes Luhn', '1234567812345670'],
     ['an order number in text', 'order 1234567812345670 is late'],
     ['two dates', 'from 2026-12-27 2026-12-28'],

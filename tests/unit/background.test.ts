@@ -80,6 +80,7 @@ describe('retention', () => {
       (listeners['startup'] as () => void)();
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(createAlarm).toHaveBeenCalledTimes(created);
+      if (created) expect(createAlarm).toHaveBeenCalledWith('cleanup', { periodInMinutes: 1440 });
     }
   });
 });
@@ -89,13 +90,13 @@ describe('card numbers from older versions', () => {
 
   it('deletes the stored ones, and nothing else, on update only', async () => {
     await put(card);
-    await put('order 1234567812345670');
+    await put('1234567812345670');
     const installed = start().listeners['installed'] as (details: object) => void;
     installed({ reason: 'browser_update' });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(await values()).toHaveLength(2);
     installed({ reason: 'update' });
-    await vi.waitFor(async () => expect(await values()).toEqual(['order 1234567812345670']));
+    await vi.waitFor(async () => expect(await values()).toEqual(['1234567812345670']));
   });
 
   it.each([true, false])('import counts what it will store (dry run: %s)', async (dryRun) => {
@@ -146,6 +147,24 @@ describe('CLOSE_FIELD', () => {
       { host: HOST, pathname: '/', fieldKey: KEY, value: 'old', type: 'text', textHash: 'old' },
     ]);
     expect(await values()).toEqual(['other field']);
+  });
+
+  it('stays closed after the daily cleanup', async () => {
+    const { send, listeners } = start();
+    await send(close, page);
+    await put('marker', { fieldKey: KEY + 'x' });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 29 * DAY);
+    (listeners['alarm'] as (a: object) => void)({ name: 'cleanup' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    clock.mockRestore();
+    await send(save('typed later'), page);
+    expect(await values()).toEqual(['marker']);
+  });
+
+  it('a card number sent for saving is refused', async () => {
+    const { send } = start();
+    await send(save('my card is 4111 1111 1111 1111'), page);
+    expect(await values()).toEqual([]);
   });
 
   it('leaves nothing behind when saves are still running', async () => {

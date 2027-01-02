@@ -92,7 +92,7 @@ describe('parseImport — happy path', () => {
       [
         entry({ textHash: 'a', value: 'my card is 4111 1111 1111 1111' }),
         entry({ textHash: 'b', fieldKey: 'closed' }),
-        entry({ textHash: 'c', value: 'order 1234567812345670' }),
+        entry({ textHash: 'c', value: '1234567812345670' }),
       ],
       '1.0.0',
     );
