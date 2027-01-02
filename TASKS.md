@@ -7,6 +7,11 @@
 - A card number that the page repeats in `placeholder` or `aria-label` becomes part
   of the field key, which is stored.
 - The import summary is off when a field is closed while the hashes are recomputed.
+- A card number followed by another group of four digits through the same separator
+  (`4111 1111 1111 1111 5000`) is taken for a longer number and saved. The other way
+  round, a longer number whose last groups look like a card closes the field.
+- A text field that the page turned into a password field and back is saved again
+  once the user types another character.
 
 ## Completed
 
