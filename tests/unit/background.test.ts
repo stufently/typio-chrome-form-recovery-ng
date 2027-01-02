@@ -23,6 +23,7 @@ function start(alarm?: object) {
   });
   const createAlarm = vi.fn(async () => undefined);
   Object.assign(browser.runtime, {
+    onInstalled: capture('installed'),
     onStartup: capture('startup'),
     onMessage: capture('message'),
     getURL: () => 'chrome-extension://self/',
@@ -80,6 +81,41 @@ describe('retention', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(createAlarm).toHaveBeenCalledTimes(created);
     }
+  });
+});
+
+describe('card numbers from older versions', () => {
+  const card = 'my card is 4111 1111 1111 1111';
+
+  it('deletes the stored ones, and nothing else, on update only', async () => {
+    await put(card);
+    await put('order 1234567812345670');
+    const installed = start().listeners['installed'] as (details: object) => void;
+    installed({ reason: 'browser_update' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await values()).toHaveLength(2);
+    installed({ reason: 'update' });
+    await vi.waitFor(async () => expect(await values()).toEqual(['order 1234567812345670']));
+  });
+
+  it.each([true, false])('import counts what it will store (dry run: %s)', async (dryRun) => {
+    const { send } = start();
+    const closed = KEY + 'closed';
+    await send({ type: 'CLOSE_FIELD', host: HOST, fieldKey: closed }, { url: `https://${HOST}/` });
+    const entry = { host: HOST, pathname: '/', fieldKey: KEY, type: 'text' };
+    const entries = [
+      { ...entry, value: card, textHash: '1' },
+      { ...entry, value: 'kept', textHash: '2' },
+      { ...entry, value: 'refused', textHash: '3', fieldKey: closed },
+    ];
+    const reply = await send(
+      { type: 'IMPORT_DATA', bundle: { schemaVersion: 1, entries }, dryRun },
+      { url: 'chrome-extension://self/options.html' },
+    );
+    expect(reply).toMatchObject({
+      data: { summary: { entries: { willInsert: 1, invalid: 2 } } },
+    });
+    expect(await values()).toEqual(dryRun ? [] : ['kept']);
   });
 });
 

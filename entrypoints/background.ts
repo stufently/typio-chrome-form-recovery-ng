@@ -7,6 +7,8 @@ import { onMessage } from '../lib/messaging';
 import {
   putEntry,
   closeField,
+  closedFieldKeys,
+  deleteByValue,
   importEntries,
   queryByHost,
   queryByFieldKey,
@@ -21,7 +23,7 @@ import { sha256Hex } from '../lib/hash';
 import { getSettings, setSettings } from '../lib/settings';
 import { isHostnameBlocklisted, isUrlInSensitiveCategory } from '../lib/blacklist';
 import { isRestrictedHost } from '../lib/restricted-pages';
-import { isSensitiveValue } from '../lib/sensitive';
+import { isCardOrIban, isSensitiveValue } from '../lib/sensitive';
 import { buildExport, parseImport } from '../lib/export-import';
 import type { Message, MessageResponse, ImportSummary } from '../lib/types';
 
@@ -66,9 +68,13 @@ export default defineBackground(() => {
     });
   };
 
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener(({ reason }) => {
     void ensureAlarms();
     void ensureContextMenu();
+    // Older versions saved card numbers that this one recognises.
+    if (reason === 'update') {
+      deleteByValue(isCardOrIban).catch((e) => console.error('typio-ng cleanup failed', e));
+    }
   });
 
   browser.runtime.onStartup.addListener(() => {
@@ -218,7 +224,7 @@ export default defineBackground(() => {
         const seen = new Set<string>(
           existing.map((e) => e.host + '|' + e.fieldKey + '|' + e.textHash),
         );
-        const parsed = parseImport(msg.bundle, seen, msg.byteSize);
+        const parsed = parseImport(msg.bundle, seen, msg.byteSize, await closedFieldKeys());
         if (!parsed.ok) {
           const summary: ImportSummary = { ...parsed.summary, ok: false, reason: parsed.reason };
           return { ok: true, data: { summary } };

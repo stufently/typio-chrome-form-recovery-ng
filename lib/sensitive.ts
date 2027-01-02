@@ -218,17 +218,15 @@ const IBAN_RE = /^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/i;
 const CARD_RE =
   /^(?:4\d{15}(?:\d{3})?|3[47]\d{13}|3[0689]\d{12}|(?:2[2-7]|35|5\d)\d{14}|6\d{15,18})$/;
 
-// How a card is written inside other text. Only these groupings, and never
-// across a line break: joining any digits would make a card out of two dates or
-// phone numbers. The lookahead lets matches overlap ("2 4111 1111 …").
+// Where a card may start inside other text, and the digit groups from there on.
+// Groups shorter than four digits, except the last one, and line breaks are left
+// out: joining any digits would make a card out of two dates or phone numbers.
+// Not after "+" (a phone) or a decimal point.
 const SEP = String.raw`(?:[^\S\r\n]|[.\p{Pd}]){1,3}`;
-const CARDS_IN_TEXT: ReadonlyArray<RegExp> = [
-  String.raw`\d{14,19}`,
-  String.raw`\d{4}(?:${SEP}\d{4}){3}`,
-  String.raw`\d{4}(?:${SEP}\d{4}){3}${SEP}\d{3}`,
-  String.raw`\d{4}${SEP}\d{6}${SEP}\d{4,5}`,
-  // Not after "+" (a phone) or a decimal point.
-].map((layout) => new RegExp(String.raw`(?<![\d+]|\d[.,])(?=(${layout})(?!\d))`, 'gu'));
+const DIGIT_GROUPS_RE = new RegExp(
+  String.raw`(?<![\d+]|\d[.,])(?=(\d{4,}(?:${SEP}\d{3,}){0,4}))`,
+  'gu',
+);
 
 export interface SensitiveValueContext {
   type?: string;
@@ -242,9 +240,12 @@ export function isCardOrIban(value: string): boolean {
 
   // Alone in the field it counts in any grouping.
   if (isCard(compact)) return true;
-  for (const re of CARDS_IN_TEXT) {
-    for (const match of value.matchAll(re)) {
-      if (isCard(match[1]!.replace(/\D/g, ''))) return true;
+  for (const match of value.matchAll(DIGIT_GROUPS_RE)) {
+    let digits = '';
+    for (const group of match[1]!.match(/\d+/g)!) {
+      digits += group;
+      if (isCard(digits)) return true;
+      if (group.length < 4) break;
     }
   }
 

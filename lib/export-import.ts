@@ -6,6 +6,7 @@
 
 import type { Entry, ExportBundle, ImportBundle, ImportSummary, Settings } from './types';
 import { DEFAULT_SETTINGS } from './types';
+import { isCardOrIban } from './sensitive';
 import { sanitizeSettingsPatch } from './settings-sanitize';
 
 export const EXPORT_SCHEMA_VERSION = 1;
@@ -58,6 +59,7 @@ export function parseImport(
   raw: ImportBundle,
   existingHashes: ReadonlySet<string>,
   byteSize?: number,
+  closedFields: ReadonlySet<string> = new Set(),
 ): ParsedImport | FailedImport {
   const summary = EMPTY_SUMMARY();
 
@@ -101,7 +103,8 @@ export function parseImport(
   const seen = new Set(existingHashes);
   for (const candidate of obj['entries'] as unknown[]) {
     const entry = validateEntry(candidate);
-    if (!entry) {
+    // An export made by an older version may still hold card numbers.
+    if (!entry || isCardOrIban(entry.value) || closedFields.has(entry.fieldKey)) {
       summary.entries.invalid++;
       continue;
     }

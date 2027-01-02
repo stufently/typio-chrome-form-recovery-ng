@@ -86,6 +86,21 @@ describe('parseImport — happy path', () => {
     }
   });
 
+  it('leaves out card numbers and drafts of closed fields', () => {
+    const bundle = buildExport(
+      DEFAULT_SETTINGS,
+      [
+        entry({ textHash: 'a', value: 'my card is 4111 1111 1111 1111' }),
+        entry({ textHash: 'b', fieldKey: 'closed' }),
+        entry({ textHash: 'c', value: 'order 1234567812345670' }),
+      ],
+      '1.0.0',
+    );
+    const result = parseImport(bundle, new Set(), undefined, new Set(['closed']));
+    expect(result.summary.entries).toEqual({ willInsert: 1, willSkipDuplicate: 0, invalid: 2 });
+    if (result.ok) expect(result.bundle.entries.map((e) => e.textHash)).toEqual(['c']);
+  });
+
   it('counts invalid entries without failing the whole import', () => {
     const bundle = buildExport(DEFAULT_SETTINGS, [], '1.0.0');
     (bundle as unknown as { entries: unknown[] }).entries = [

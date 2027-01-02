@@ -366,6 +366,25 @@ export async function closeField(host: string, fieldKey: string): Promise<void> 
   await tx.done;
 }
 
+/** Keys of the fields that refuse drafts. */
+export async function closedFieldKeys(): Promise<Set<string>> {
+  const db = await getDb();
+  const fields = await db.getAll('fields');
+  return new Set(fields.filter((f) => f.closed).map((f) => f.fieldKey));
+}
+
+/** Deletes the drafts whose value matches. */
+export async function deleteByValue(matches: (value: string) => boolean): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction('entries', 'readwrite');
+  let cursor = await tx.store.openCursor();
+  while (cursor) {
+    if (matches(cursor.value.value)) await cursor.delete();
+    cursor = await cursor.continue();
+  }
+  await tx.done;
+}
+
 export async function deleteByHost(host: string): Promise<number> {
   const db = await getDb();
   // Clear BOTH stores — leaving `fields` rows behind would retain metadata

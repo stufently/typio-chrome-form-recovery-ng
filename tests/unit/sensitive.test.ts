@@ -270,6 +270,9 @@ describe('isCardOrIban', () => {
     'amex 3782 822463 10005',
     'diners 3056 930902 5904',
     '41111111 11111111',
+    'Карта 41111111 11111111',
+    '41111111.11111111',
+    'card 411111 1111111111',
   ])('finds the card in %j', (value) => {
     expect(isCardOrIban(value)).toBe(true);
     expect(isSensitiveValue(value)).toBe(true);
